@@ -1,56 +1,39 @@
-# Welcome to your Expo app 👋
+# jjan (짠)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A clean, minimal native iOS & Android social drink tracker built with **Expo (React Native + TypeScript)** and **Supabase**.
 
-## Get started
+## Features
+- **Minimal Drink Picker:** Grouped by drink categories (Beer, Soju & Sake, Cocktails, Wine, Seltzer & Cider, Spirits, Zero Proof) + instant text search + crisp minimal vector drink depictions. No crowdsourced photo clutter.
+- **BeReal-Style Dual Photos:** Captures back + front camera back-to-back and displays a tappable Picture-in-Picture overlay to swap views.
+- **Simple Location Pins:** Optional GPS pin on check-in, tappable location chips on every feed post, and a native Friends Map tab.
+- **Clean Feed & Cheers:** Chronological friend feed with 1-tap `🍻` reactions and push notifications.
+- **Dark & Light Mode:** System-aware by default, with a manual System / Light / Dark switcher in Friends.
 
-1. Install dependencies
+---
 
-   ```bash
-   npm install
-   ```
+## Quick Start
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
+### 1. Install dependencies
 ```bash
-npm run reset-project
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+### 2. Set up Supabase
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor → New Query**, paste the contents of [`supabase/schema.sql`](./supabase/schema.sql), and click **Run**.
+3. Copy `.env.example` to `.env` and fill in your **Project URL** and **anon public key** (from **Project Settings → API**):
+   ```bash
+   cp .env.example .env
+   ```
+4. *(Optional, for friend push notifications)* Deploy the Edge Function:
+   ```bash
+   supabase functions deploy notify-friends
+   ```
 
-### Other setup steps
+> **Want to preview immediately?** Even before setting up `.env`, you can launch the app and tap **Preview in Demo Mode** on the sign-in screen.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+### 3. Run on your iPhone or Android
+```bash
+npx expo start
+```
+Scan the QR code with **Expo Go** (iOS Camera app or Android Expo Go app).

@@ -1,0 +1,173 @@
+import { Session } from '@supabase/supabase-js';
+import React, { createContext, useContext, useEffect, useState } from 'react';
+
+import { registerForPushNotificationsAsync } from '@/lib/notifications';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { Profile } from '@/types/models';
+
+export const DEMO_PROFILE: Profile = {
+  id: 'demo-user-me',
+  username: 'you',
+  display_name: 'You',
+  avatar_color: '#F59E0B',
+};
+
+interface AuthContextValue {
+  session: Session | null;
+  profile: Profile | null;
+  loading: boolean;
+  demoMode: boolean;
+  isConfigured: boolean;
+  signIn: (email: string, password: string) => Promise<{ error: string | null }>;
+  signUp: (
+    email: string,
+    password: string,
+    username: string,
+    displayName: string
+  ) => Promise<{ error: string | null }>;
+  signOut: () => Promise<void>;
+  enterDemoMode: () => void;
+  refreshProfile: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [demoMode, setDemoMode] = useState(false);
+
+  const loadProfile = async (userId: string) => {
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
+    if (data) {
+      setProfile(data as Profile);
+      registerForPushNotificationsAsync(userId);
+    }
+  };
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setSession(data.session);
+      if (data.session?.user) {
+        loadProfile(data.session.user.id).finally(() => {
+          if (mounted) setLoading(false);
+        });
+      } else {
+        setLoading(false);
+      }
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (nextSession?.user) {
+        setDemoMode(false);
+        loadProfile(nextSession.user.id);
+      } else {
+        setProfile(null);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  const signIn = async (email: string, password: string) => {
+    if (!isSupabaseConfigured) {
+      return { error: 'Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to .env first.' };
+    }
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    return { error: error?.message ?? null };
+  };
+
+  const signUp = async (
+    email: string,
+    password: string,
+    username: string,
+    displayName: string
+  ) => {
+    if (!isSupabaseConfigured) {
+      return { error: 'Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to .env first.' };
+    }
+    const cleanUser = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (cleanUser.length < 2) {
+      return { error: 'Username must be at least 2 letters/numbers.' };
+    }
+    const { error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: {
+          username: cleanUser,
+          display_name: displayName.trim() || cleanUser,
+        },
+      },
+    });
+    return { error: error?.message ?? null };
+  };
+
+  const signOut = async () => {
+    if (demoMode) {
+      setDemoMode(false);
+      setProfile(null);
+      return;
+    }
+    await supabase.auth.signOut();
+    setSession(null);
+    setProfile(null);
+  };
+
+  const enterDemoMode = () => {
+    setDemoMode(true);
+    setProfile(DEMO_PROFILE);
+  };
+
+  const refreshProfile = async () => {
+    if (session?.user) {
+      await loadProfile(session.user.id);
+    }
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        session,
+        profile,
+        loading,
+        demoMode,
+        isConfigured: isSupabaseConfigured,
+        signIn,
+        signUp,
+        signOut,
+        enterDemoMode,
+        refreshProfile,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside AuthProvider');
+  }
+  return ctx;
+}
