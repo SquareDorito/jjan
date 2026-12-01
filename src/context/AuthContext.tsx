@@ -1,9 +1,14 @@
 import { Session } from '@supabase/supabase-js';
+import * as AuthSession from 'expo-auth-session';
+import * as WebBrowser from 'expo-web-browser';
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { registerForPushNotificationsAsync } from '@/lib/notifications';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { Profile } from '@/types/models';
+
+WebBrowser.maybeCompleteAuthSession();
 
 export const DEMO_PROFILE: Profile = {
   id: 'demo-user-me',
@@ -11,6 +16,8 @@ export const DEMO_PROFILE: Profile = {
   display_name: 'You',
   avatar_color: '#F59E0B',
 };
+
+export type OAuthProvider = 'apple' | 'google';
 
 interface AuthContextValue {
   session: Session | null;
@@ -25,12 +32,30 @@ interface AuthContextValue {
     username: string,
     displayName: string
   ) => Promise<{ error: string | null }>;
+  signInWithOAuth: (provider: OAuthProvider) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   enterDemoMode: () => void;
   refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function parseParamsFromUrl(url: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  const queryPart = url.split('?')[1]?.split('#')[0] ?? '';
+  const hashPart = url.split('#')[1] ?? '';
+
+  for (const part of [queryPart, hashPart]) {
+    if (!part) continue;
+    for (const pair of part.split('&')) {
+      const [rawKey, rawVal] = pair.split('=');
+      if (rawKey) {
+        params[decodeURIComponent(rawKey)] = decodeURIComponent(rawVal ?? '');
+      }
+    }
+  }
+  return params;
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -87,7 +112,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = async (email: string, password: string) => {
     if (!isSupabaseConfigured) {
-      return { error: 'Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to .env first.' };
+      return {
+        error:
+          'Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to .env first.',
+      };
     }
     const { error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
@@ -103,7 +131,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     displayName: string
   ) => {
     if (!isSupabaseConfigured) {
-      return { error: 'Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to .env first.' };
+      return {
+        error:
+          'Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to .env first.',
+      };
     }
     const cleanUser = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
     if (cleanUser.length < 2) {
@@ -120,6 +151,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
     });
     return { error: error?.message ?? null };
+  };
+
+  const signInWithOAuth = async (
+    provider: OAuthProvider
+  ): Promise<{ error: string | null }> => {
+    if (!isSupabaseConfigured) {
+      return {
+        error:
+          'Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to .env first.',
+      };
+    }
+
+    try {
+      if (Platform.OS === 'web') {
+        const redirectTo =
+          typeof window !== 'undefined' ? window.location.origin : undefined;
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider,
+          options: { redirectTo },
+        });
+        return { error: error?.message ?? null };
+      }
+
+      const redirectTo = AuthSession.makeRedirectUri({
+        scheme: 'jjan',
+        path: 'auth/callback',
+      });
+
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: {
+          redirectTo,
+          skipBrowserRedirect: true,
+        },
+      });
+
+      if (error || !data?.url) {
+        return { error: error?.message ?? `Could not start ${provider} sign-in.` };
+      }
+
+      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+      if (result.type !== 'success' || !result.url) {
+        return { error: null };
+      }
+
+      const params = parseParamsFromUrl(result.url);
+      if (params.error_description || params.error) {
+        return { error: params.error_description || params.error };
+      }
+
+      if (params.code) {
+        const { error: exchangeErr } = await supabase.auth.exchangeCodeForSession(
+          params.code
+        );
+        return { error: exchangeErr?.message ?? null };
+      }
+
+      if (params.access_token && params.refresh_token) {
+        const { error: sessionErr } = await supabase.auth.setSession({
+          access_token: params.access_token,
+          refresh_token: params.refresh_token,
+        });
+        return { error: sessionErr?.message ?? null };
+      }
+
+      return { error: 'Sign-in did not return a session. Check Supabase redirect URLs.' };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'OAuth sign-in failed.' };
+    }
   };
 
   const signOut = async () => {
@@ -154,6 +254,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isConfigured: isSupabaseConfigured,
         signIn,
         signUp,
+        signInWithOAuth,
         signOut,
         enterDemoMode,
         refreshProfile,

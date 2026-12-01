@@ -54,7 +54,12 @@ begin
     clean_username := 'user_' || substr(new.id::text, 1, 6);
   end if;
 
-  display := coalesce(new.raw_user_meta_data ->> 'display_name', clean_username);
+  display := coalesce(
+    new.raw_user_meta_data ->> 'display_name',
+    new.raw_user_meta_data ->> 'full_name',
+    new.raw_user_meta_data ->> 'name',
+    clean_username
+  );
   picked_color := palette[1 + (abs(hashtext(new.id::text)) % array_length(palette, 1))];
 
   if exists (select 1 from public.profiles where username = substr(clean_username, 1, 24)) then

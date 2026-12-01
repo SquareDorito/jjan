@@ -19,6 +19,6 @@ export const supabase = createClient(effectiveUrl, effectiveKey, {
     storage: Platform.OS === 'web' ? undefined : AsyncStorage,
     autoRefreshToken: isSupabaseConfigured,
     persistSession: isSupabaseConfigured,
-    detectSessionInUrl: false,
+    detectSessionInUrl: Platform.OS === 'web',
   },
 });
