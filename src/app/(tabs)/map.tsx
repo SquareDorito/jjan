@@ -3,16 +3,15 @@ import { MapPin, X } from 'lucide-react-native';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
 
 import { DrinkIcon } from '@/components/DrinkIcon';
+import { NativeMap } from '@/components/NativeMap';
 import { getDrinkById } from '@/constants/drinks';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -75,35 +74,25 @@ export default function MapScreen() {
         <View style={styles.center}>
           <ActivityIndicator color={colors.accent} />
         </View>
-      ) : Platform.OS === 'web' ? (
-        <View style={styles.center}>
-          <Text style={[styles.emptyTitle, { color: colors.text }]}>
-            Map is native-only (iOS & Android)
-          </Text>
-          <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
-            Open jjan in Expo Go on your phone to explore check-in pins.
-          </Text>
-        </View>
       ) : (
         <View style={styles.mapWrap}>
-          <MapView
-            style={StyleSheet.absoluteFill}
-            userInterfaceStyle={isDark ? 'dark' : 'light'}
+          <NativeMap
+            isDark={isDark}
+            pinColor={colors.accent}
             initialRegion={initialRegion}
             showsUserLocation
-          >
-            {pinnedCheckins.map((item) => (
-              <Marker
-                key={item.id}
-                coordinate={{
-                  latitude: item.latitude!,
-                  longitude: item.longitude!,
-                }}
-                pinColor={colors.accent}
-                onPress={() => setSelected(item)}
-              />
-            ))}
-          </MapView>
+            pins={pinnedCheckins.map((item) => ({
+              id: item.id,
+              latitude: item.latitude!,
+              longitude: item.longitude!,
+              title: `${item.profile?.display_name ?? 'Friend'} · ${item.drink_name}`,
+              description: item.location_name ?? undefined,
+            }))}
+            onPressPin={(pinId) => {
+              const found = pinnedCheckins.find((c) => c.id === pinId);
+              if (found) setSelected(found);
+            }}
+          />
 
           {selected && selectedDrink && (
             <View

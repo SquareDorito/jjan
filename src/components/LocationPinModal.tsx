@@ -10,8 +10,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import MapView, { Marker } from 'react-native-maps';
 
+import { NativeMap } from '@/components/NativeMap';
 import { useAppTheme } from '@/context/ThemeContext';
 import { Checkin } from '@/types/models';
 
@@ -56,31 +56,25 @@ export function LocationPinModal({ checkin, onClose }: LocationPinModalProps) {
         </View>
 
         <View style={styles.mapWrap}>
-          {Platform.OS === 'web' ? (
-            <View style={[styles.webFallback, { backgroundColor: colors.surface }]}>
-              <Text style={[styles.webText, { color: colors.text }]}>
-                {label} ({lat.toFixed(4)}, {lng.toFixed(4)})
-              </Text>
-            </View>
-          ) : (
-            <MapView
-              style={StyleSheet.absoluteFill}
-              userInterfaceStyle={isDark ? 'dark' : 'light'}
-              initialRegion={{
+          <NativeMap
+            isDark={isDark}
+            pinColor={colors.accent}
+            initialRegion={{
+              latitude: lat,
+              longitude: lng,
+              latitudeDelta: 0.012,
+              longitudeDelta: 0.012,
+            }}
+            pins={[
+              {
+                id: checkin.id,
                 latitude: lat,
                 longitude: lng,
-                latitudeDelta: 0.012,
-                longitudeDelta: 0.012,
-              }}
-            >
-              <Marker
-                coordinate={{ latitude: lat, longitude: lng }}
-                title={checkin.drink_name}
-                description={label}
-                pinColor={colors.accent}
-              />
-            </MapView>
-          )}
+                title: checkin.drink_name,
+                description: label,
+              },
+            ]}
+          />
         </View>
 
         <View style={[styles.footer, { borderTopColor: colors.border }]}>
