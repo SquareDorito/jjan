@@ -57,10 +57,15 @@ begin
   display := coalesce(new.raw_user_meta_data ->> 'display_name', clean_username);
   picked_color := palette[1 + (abs(hashtext(new.id::text)) % array_length(palette, 1))];
 
+  if exists (select 1 from public.profiles where username = substr(clean_username, 1, 24)) then
+    clean_username := substr(clean_username, 1, 18) || '_' || substr(new.id::text, 1, 4);
+  else
+    clean_username := substr(clean_username, 1, 24);
+  end if;
+
   insert into public.profiles (id, username, display_name, avatar_color)
-  values (new.id, substr(clean_username, 1, 24), display, picked_color)
-  on conflict (username) do insert
-    values (new.id, substr(clean_username, 1, 18) || '_' || substr(new.id::text, 1, 4), display, picked_color);
+  values (new.id, clean_username, display, picked_color)
+  on conflict (id) do nothing;
 
   return new;
 end;
