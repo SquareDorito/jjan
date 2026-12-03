@@ -16,6 +16,7 @@ export const DEMO_PROFILE: Profile = {
   username: 'you',
   display_name: 'You',
   avatar_color: '#F59E0B',
+  invite_verified: true,
 };
 
 export type OAuthProvider = 'apple' | 'google';
@@ -39,6 +40,7 @@ interface AuthContextValue {
   refreshProfile: () => Promise<void>;
   updateAvatarUrl: (avatarUrl: string | null) => void;
   updateUsernameLocal: (username: string, usernameUpdatedAt: string) => void;
+  markInviteVerifiedLocal: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -205,7 +207,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         /^exp:\/\/(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)[0-9.]+/,
         'exp://127.0.0.1'
       );
-      console.log('[Jjan! Auth] redirectTo:', redirectTo);
 
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider,
@@ -282,6 +283,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const markInviteVerifiedLocal = () => {
+    setProfile((prev) => (prev ? { ...prev, invite_verified: true } : prev));
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -298,6 +303,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshProfile,
         updateAvatarUrl,
         updateUsernameLocal,
+        markInviteVerifiedLocal,
       }}
     >
       {children}

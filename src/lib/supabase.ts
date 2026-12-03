@@ -14,11 +14,13 @@ export const isSupabaseConfigured =
 const effectiveUrl = isSupabaseConfigured ? supabaseUrl : 'https://placeholder.supabase.co';
 const effectiveKey = isSupabaseConfigured ? supabaseAnonKey : 'placeholder-anon-key';
 
+const isBrowser = Platform.OS === 'web' && typeof window !== 'undefined';
+
 export const supabase = createClient(effectiveUrl, effectiveKey, {
   auth: {
     storage: Platform.OS === 'web' ? undefined : AsyncStorage,
-    autoRefreshToken: isSupabaseConfigured,
-    persistSession: isSupabaseConfigured,
-    detectSessionInUrl: Platform.OS === 'web',
+    autoRefreshToken: isSupabaseConfigured && (Platform.OS !== 'web' || isBrowser),
+    persistSession: isSupabaseConfigured && (Platform.OS !== 'web' || isBrowser),
+    detectSessionInUrl: isBrowser,
   },
 });

@@ -12,6 +12,7 @@ create table if not exists public.profiles (
   avatar_url text,
   username_updated_at timestamptz,
   expo_push_token text,
+  invite_verified boolean not null default false,
   created_at timestamptz not null default now(),
   constraint username_format check (username ~ '^[a-z0-9_]{2,24}$')
 );
@@ -296,3 +297,224 @@ create index if not exists notification_log_lookup_idx
   on public.notification_log (recipient_id, kind, sent_at desc);
 
 alter table public.notification_log enable row level security;
+
+-- 8. CHECKIN TAGS ("Drinking With" friend tagging)
+create table if not exists public.checkin_tags (
+  checkin_id uuid not null references public.checkins(id) on delete cascade,
+  tagged_user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (checkin_id, tagged_user_id)
+);
+
+create index if not exists checkin_tags_user_idx on public.checkin_tags (tagged_user_id);
+
+alter table public.checkin_tags enable row level security;
+
+create policy "Users can view tags on visible checkins"
+  on public.checkin_tags for select
+  to authenticated
+  using (
+    tagged_user_id = auth.uid()
+    or exists (
+      select 1 from public.checkins c
+      where c.id = checkin_id
+        and (c.user_id = auth.uid() or public.are_friends(auth.uid(), c.user_id))
+    )
+  );
+
+create policy "Checkin author can tag friends"
+  on public.checkin_tags for insert
+  to authenticated
+  with check (
+    exists (
+      select 1 from public.checkins c
+      where c.id = checkin_id and c.user_id = auth.uid()
+    )
+  );
+
+create policy "Author or tagged user can remove tag"
+  on public.checkin_tags for delete
+  to authenticated
+  using (
+    tagged_user_id = auth.uid()
+    or exists (
+      select 1 from public.checkins c
+      where c.id = checkin_id and c.user_id = auth.uid()
+    )
+  );
+
+-- 9. COMMENTS (Strava-style feed preview + full post thread)
+create table if not exists public.comments (
+  id uuid primary key default gen_random_uuid(),
+  checkin_id uuid not null references public.checkins(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null check (char_length(trim(body)) between 1 and 280),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists comments_checkin_created_idx
+  on public.comments (checkin_id, created_at asc);
+
+alter table public.comments enable row level security;
+
+create policy "Users can view comments on visible checkins"
+  on public.comments for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.checkins c
+      where c.id = checkin_id
+        and (c.user_id = auth.uid() or public.are_friends(auth.uid(), c.user_id))
+    )
+  );
+
+create policy "Users can comment on visible checkins"
+  on public.comments for insert
+  to authenticated
+  with check (
+    auth.uid() = user_id
+    and exists (
+      select 1 from public.checkins c
+      where c.id = checkin_id
+        and (c.user_id = auth.uid() or public.are_friends(auth.uid(), c.user_id))
+    )
+  );
+
+create policy "Author or checkin owner can delete comments"
+  on public.comments for delete
+  to authenticated
+  using (
+    auth.uid() = user_id
+    or exists (
+      select 1 from public.checkins c
+      where c.id = checkin_id and c.user_id = auth.uid()
+    )
+  );
+
+-- 10. INVITE CODES (Gated beta + auto-friend on redeem)
+create table if not exists public.invite_codes (
+  code text primary key,
+  created_by uuid references public.profiles(id) on delete set null,
+  max_uses int not null default 1 check (max_uses >= 1 and max_uses <= 100),
+  use_count int not null default 0 check (use_count >= 0),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.invite_redemptions (
+  code text not null references public.invite_codes(code) on delete cascade,
+  redeemed_by uuid not null references public.profiles(id) on delete cascade,
+  redeemed_at timestamptz not null default now(),
+  primary key (code, redeemed_by)
+);
+
+alter table public.invite_codes enable row level security;
+alter table public.invite_redemptions enable row level security;
+
+create policy "Users can view their own invite codes"
+  on public.invite_codes for select
+  to authenticated
+  using (auth.uid() = created_by);
+
+create policy "Verified users can create invite codes"
+  on public.invite_codes for insert
+  to authenticated
+  with check (
+    auth.uid() = created_by
+    and exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.invite_verified = true
+    )
+  );
+
+create policy "Users can delete their own invite codes"
+  on public.invite_codes for delete
+  to authenticated
+  using (auth.uid() = created_by);
+
+create policy "Users can view redemptions of their codes or own redemptions"
+  on public.invite_redemptions for select
+  to authenticated
+  using (
+    redeemed_by = auth.uid()
+    or exists (
+      select 1 from public.invite_codes ic
+      where ic.code = code and ic.created_by = auth.uid()
+    )
+  );
+
+create or replace function public.redeem_invite_code(p_code text)
+returns jsonb
+language plpgsql
+security definer set search_path = ''
+as $$
+declare
+  normalized text := upper(trim(coalesce(p_code, '')));
+  uid uuid := auth.uid();
+  inv record;
+  inviter_row record;
+  already_used boolean;
+begin
+  if uid is null then
+    raise exception 'You must be signed in to redeem an invite code.' using errcode = 'P0001';
+  end if;
+
+  if normalized = '' then
+    raise exception 'Enter an invite code first.' using errcode = 'P0001';
+  end if;
+
+  select * into inv
+  from public.invite_codes
+  where code = normalized
+  for update;
+
+  if not found then
+    raise exception 'Invalid invite code. Double-check with your friend!' using errcode = 'P0001';
+  end if;
+
+  select exists (
+    select 1 from public.invite_redemptions
+    where code = normalized and redeemed_by = uid
+  ) into already_used;
+
+  if not already_used then
+    if inv.use_count >= inv.max_uses then
+      raise exception 'This invite code has already been used.' using errcode = 'P0001';
+    end if;
+
+    insert into public.invite_redemptions (code, redeemed_by)
+    values (normalized, uid);
+
+    update public.invite_codes
+    set use_count = use_count + 1
+    where code = normalized;
+  end if;
+
+  update public.profiles
+  set invite_verified = true
+  where id = uid;
+
+  if inv.created_by is not null and inv.created_by <> uid then
+    -- Upgrade any pending friendship or insert a new accepted friendship
+    update public.friendships
+    set status = 'accepted'
+    where (requester_id = inv.created_by and addressee_id = uid)
+       or (requester_id = uid and addressee_id = inv.created_by);
+
+    if not found then
+      insert into public.friendships (requester_id, addressee_id, status)
+      values (inv.created_by, uid, 'accepted')
+      on conflict do nothing;
+    end if;
+
+    select username, display_name into inviter_row
+    from public.profiles
+    where id = inv.created_by;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'inviter_username', coalesce(inviter_row.username, null),
+    'inviter_display_name', coalesce(inviter_row.display_name, null)
+  );
+end;
+$$;

@@ -6,11 +6,11 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DualPhotoView } from '@/components/DualPhotoView';
 
@@ -116,7 +116,12 @@ export function DualCameraModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen">
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onCancel ?? onClose}
+    >
       <SafeAreaView style={styles.root}>
         {/* Top bar */}
         <View style={styles.topBar}>

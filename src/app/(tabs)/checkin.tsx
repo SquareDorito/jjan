@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Camera, Ghost, MapPin, X } from 'lucide-react-native';
+import { Camera, Check, Ghost, MapPin, Smartphone, Users, X } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -10,23 +10,24 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DrinkIcon } from '@/components/DrinkIcon';
 import { DrinkPicker } from '@/components/DrinkPicker';
 import { DualCameraModal } from '@/components/DualCameraModal';
 import { DualPhotoView } from '@/components/DualPhotoView';
+import { UserAvatar } from '@/components/UserAvatar';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useAppTheme } from '@/context/ThemeContext';
-import { createCheckin } from '@/lib/api';
-import { DrinkItem } from '@/types/models';
+import { createCheckin, fetchFriendships } from '@/lib/api';
+import { DrinkItem, Profile } from '@/types/models';
 
 export default function CheckInScreen() {
   const { colors } = useAppTheme();
@@ -47,6 +48,9 @@ export default function CheckInScreen() {
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [locationName, setLocationName] = useState('');
+
+  const [friends, setFriends] = useState<Profile[]>([]);
+  const [taggedFriendIds, setTaggedFriendIds] = useState<string[]>([]);
 
   const [posting, setPosting] = useState(false);
 
@@ -132,19 +136,48 @@ export default function CheckInScreen() {
     }
   }, []);
 
-  // Automatically open the dual camera when entering Check In without photos yet
+  // Automatically open the dual camera when entering Check In without photos yet (native only)
   useFocusEffect(
     useCallback(() => {
+      if (Platform.OS === 'web') return;
       if (!hasPhotosRef.current) {
         setCameraOpen(true);
       }
     }, [])
   );
 
-  // Automatically drop a location pin on focus unless per-post Ghost Mode is enabled
+  // Load accepted friends for "Drinking With" tagging
   useFocusEffect(
     useCallback(() => {
-      if (!settingsLoaded) return;
+      if (Platform.OS === 'web' || !profile) return;
+      let active = true;
+      fetchFriendships(profile.id, demoMode)
+        .then((rows) => {
+          if (!active) return;
+          const accepted = rows
+            .filter((f) => f.status === 'accepted')
+            .map((f) => (f.requester_id === profile.id ? f.addressee : f.requester))
+            .filter((p): p is Profile => Boolean(p));
+          setFriends(accepted);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }, [profile, demoMode])
+  );
+
+  const toggleTagFriend = (friendId: string) => {
+    Haptics.selectionAsync().catch(() => {});
+    setTaggedFriendIds((prev) =>
+      prev.includes(friendId) ? prev.filter((id) => id !== friendId) : [...prev, friendId]
+    );
+  };
+
+  // Automatically drop a location pin on focus unless per-post Ghost Mode is enabled (native only)
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS === 'web' || !settingsLoaded) return;
       if (postGhostModeRef.current) {
         clearLocation();
       } else if (latitudeRef.current == null) {
@@ -156,7 +189,7 @@ export default function CheckInScreen() {
   // If per-post Ghost Mode is toggled ON, immediately wipe location; if OFF, auto-drop pin
   const prevPostGhostModeRef = useRef(postGhostMode);
   useEffect(() => {
-    if (!settingsLoaded) return;
+    if (Platform.OS === 'web' || !settingsLoaded) return;
     if (postGhostMode) {
       clearLocation();
     } else if (prevPostGhostModeRef.current && latitudeRef.current == null) {
@@ -187,6 +220,7 @@ export default function CheckInScreen() {
         latitude: postGhostMode ? null : latitude,
         longitude: postGhostMode ? null : longitude,
         locationName: postGhostMode ? null : locationName.trim() || null,
+        taggedFriendIds,
         demoMode,
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -196,6 +230,7 @@ export default function CheckInScreen() {
       setNote('');
       setBackPhotoUri(null);
       setFrontPhotoUri(null);
+      setTaggedFriendIds([]);
       setPostGhostMode(profileGhostMode);
       clearLocation();
       router.push('/(tabs)');
@@ -206,8 +241,50 @@ export default function CheckInScreen() {
     }
   };
 
+  if (Platform.OS === 'web') {
+    return (
+      <SafeAreaView
+        edges={['top']}
+        style={[styles.root, { backgroundColor: colors.background }]}
+      >
+        <View style={[styles.header, { borderBottomColor: colors.border }]}>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>Jjan!</Text>
+        </View>
+        <View style={styles.webReadOnlyWrap}>
+          <View
+            style={[
+              styles.webReadOnlyCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={[styles.webIconWrap, { backgroundColor: colors.accentSoft }]}>
+              <Smartphone size={26} color={colors.accent} />
+            </View>
+            <Text style={[styles.webReadOnlyTitle, { color: colors.text }]}>
+              Web is view-only
+            </Text>
+            <Text style={[styles.webReadOnlySub, { color: colors.textSecondary }]}>
+              Open Jjan! on your iPhone or Android to snap a dual-camera pour and drop a pin.
+            </Text>
+            <Pressable
+              onPress={() => router.replace('/(tabs)')}
+              style={[styles.postBtn, { backgroundColor: colors.accent }]}
+            >
+              <Text style={[styles.postBtnText, { color: colors.accentText }]}>
+                Back to Feed
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.root, { backgroundColor: colors.background }]}
+    >
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
         <Text style={[styles.headerTitle, { color: colors.text }]}>New Jjan!</Text>
         <View style={styles.headerActions}>
@@ -452,6 +529,52 @@ export default function CheckInScreen() {
               </View>
             )}
 
+            {/* "Drinking With" Friend Tagging */}
+            {friends.length > 0 && (
+              <View style={styles.tagSection}>
+                <View style={styles.tagHeaderRow}>
+                  <Users size={13} color={colors.textSecondary} />
+                  <Text style={[styles.tagHeaderText, { color: colors.textSecondary }]}>
+                    DRINKING WITH
+                    {taggedFriendIds.length > 0 ? ` (${taggedFriendIds.length})` : ''}
+                  </Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.tagChipsRow}
+                >
+                  {friends.map((friend) => {
+                    const selected = taggedFriendIds.includes(friend.id);
+                    return (
+                      <Pressable
+                        key={friend.id}
+                        onPress={() => toggleTagFriend(friend.id)}
+                        style={[
+                          styles.tagChip,
+                          {
+                            backgroundColor: selected ? colors.accentSoft : colors.surface,
+                            borderColor: selected ? colors.accent : colors.border,
+                          },
+                        ]}
+                      >
+                        <UserAvatar profile={friend} size={22} fallbackColor={colors.accent} />
+                        <Text
+                          style={[
+                            styles.tagChipText,
+                            { color: selected ? colors.accent : colors.text },
+                          ]}
+                        >
+                          @{friend.username}
+                        </Text>
+                        {selected && <Check size={13} color={colors.accent} strokeWidth={2.5} />}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
             <TextInput
               value={note}
               onChangeText={setNote}
@@ -665,5 +788,70 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 14,
+  },
+  tagSection: {
+    gap: 8,
+  },
+  tagHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tagHeaderText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+  },
+  tagChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  tagChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 6,
+    paddingRight: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  tagChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  webReadOnlyWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  webReadOnlyCard: {
+    maxWidth: 380,
+    width: '100%',
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 24,
+    alignItems: 'center',
+    gap: 12,
+  },
+  webIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  webReadOnlyTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  webReadOnlySub: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 4,
   },
 });

@@ -28,7 +28,6 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
       ],
@@ -58,6 +57,12 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Allow Jjan! to pin your check-in location for friends."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Jjan! to access your photos so you can set a profile picture."
         }
       ],
       "expo-notifications"

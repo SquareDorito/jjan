@@ -21,7 +21,6 @@ import {
   Platform,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Switch,
@@ -29,10 +28,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CheckinCard } from '@/components/CheckinCard';
 import { DrinkIcon } from '@/components/DrinkIcon';
 import { LocationPinModal } from '@/components/LocationPinModal';
+import { MonthlyRecapCard } from '@/components/MonthlyRecapCard';
 import { UserAvatar } from '@/components/UserAvatar';
 import { getDrinkById } from '@/constants/drinks';
 import { useAuth } from '@/context/AuthContext';
@@ -169,10 +170,14 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleToggleCheers = async (checkinId: string) => {
+  const handleToggleReaction = async (checkinId: string, emoji: string) => {
     if (!profile) return;
-    await toggleReaction(checkinId, profile.id, '🍻', demoMode);
+    await toggleReaction(checkinId, profile.id, emoji, demoMode);
     loadPosts();
+  };
+
+  const handleOpenPost = (checkin: Checkin) => {
+    router.push({ pathname: '/post/[id]', params: { id: checkin.id } });
   };
 
   const handleDelete = async (checkinId: string) => {
@@ -213,7 +218,10 @@ export default function ProfileScreen() {
   ];
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.root, { backgroundColor: colors.background }]}
+    >
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Profile</Text>
         <Pressable onPress={signOut} style={styles.signOutBtn} hitSlop={8}>
@@ -332,6 +340,9 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        {/* Monthly Recap */}
+        <MonthlyRecapCard posts={posts} username={profile?.username} />
+
         {/* Drink Overview ("Your Bar Tab") */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
@@ -352,14 +363,16 @@ export default function ProfileScreen() {
               <Text style={[styles.emptySub, { color: colors.textMuted }]}>
                 Every drink you pour shows up here in your personal bar tab.
               </Text>
-              <Pressable
-                onPress={() => router.push('/(tabs)/checkin')}
-                style={[styles.emptyBtn, { backgroundColor: colors.accent }]}
-              >
-                <Text style={[styles.emptyBtnText, { color: colors.accentText }]}>
-                  Pour your first Jjan!
-                </Text>
-              </Pressable>
+              {Platform.OS !== 'web' && (
+                <Pressable
+                  onPress={() => router.push('/(tabs)/checkin')}
+                  style={[styles.emptyBtn, { backgroundColor: colors.accent }]}
+                >
+                  <Text style={[styles.emptyBtnText, { color: colors.accentText }]}>
+                    Pour your first Jjan!
+                  </Text>
+                </Pressable>
+              )}
             </View>
           ) : (
             <View style={styles.drinkGrid}>
@@ -479,7 +492,9 @@ export default function ProfileScreen() {
           </Text>
           {!loading && posts.length === 0 ? (
             <Text style={[styles.mutedHint, { color: colors.textMuted }]}>
-              No posts yet — tap Check In to snap your first pour!
+              {Platform.OS === 'web'
+                ? 'No posts yet — open the Jjan! mobile app to snap your first pour!'
+                : 'No posts yet — tap Check In to snap your first pour!'}
             </Text>
           ) : (
             <View style={styles.postsList}>
@@ -500,7 +515,8 @@ export default function ProfileScreen() {
                   }
                   currentUserId={profile?.id ?? ''}
                   onPressLocation={(c) => setSelectedPin(c)}
-                  onToggleCheers={handleToggleCheers}
+                  onPressPost={handleOpenPost}
+                  onToggleReaction={handleToggleReaction}
                   onDelete={handleDelete}
                 />
               ))}
@@ -680,6 +696,9 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 20,
     paddingBottom: 40,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
   },
   heroCard: {
     flexDirection: 'row',

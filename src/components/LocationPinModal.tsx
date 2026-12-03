@@ -5,11 +5,11 @@ import {
   Modal,
   Platform,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { NativeMap } from '@/components/NativeMap';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -34,14 +34,21 @@ export function LocationPinModal({ checkin, onClose }: LocationPinModalProps) {
   const openInMaps = () => {
     const encoded = encodeURIComponent(label);
     const url =
-      Platform.OS === 'ios'
+      Platform.OS === 'web'
+        ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+        : Platform.OS === 'ios'
         ? `maps:0,0?q=${encoded}@${lat},${lng}`
         : `geo:${lat},${lng}?q=${lat},${lng}(${encoded})`;
     Linking.openURL(url).catch(() => {});
   };
 
   return (
-    <Modal visible={Boolean(checkin)} animationType="slide" presentationStyle="pageSheet">
+    <Modal
+      visible={Boolean(checkin)}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+    >
       <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
           <View style={styles.headerTitleWrap}>

@@ -4,13 +4,14 @@ import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CheckinCard } from '@/components/CheckinCard';
 import { DrinkIcon } from '@/components/DrinkIcon';
@@ -69,10 +70,14 @@ export default function FeedScreen() {
     }, [loadFeed])
   );
 
-  const handleToggleCheers = async (checkinId: string) => {
+  const handleToggleReaction = async (checkinId: string, emoji: string) => {
     if (!profile) return;
-    await toggleReaction(checkinId, profile.id, '🍻', demoMode);
+    await toggleReaction(checkinId, profile.id, emoji, demoMode);
     loadFeed();
+  };
+
+  const handleOpenPost = (checkin: Checkin) => {
+    router.push({ pathname: '/post/[id]', params: { id: checkin.id } });
   };
 
   const handleDelete = async (checkinId: string) => {
@@ -110,9 +115,13 @@ export default function FeedScreen() {
   }, [mapCheckins]);
 
   const selectedMapDrink = selectedMapPin ? getDrinkById(selectedMapPin.drink_id) : null;
+  const isWeb = Platform.OS === 'web';
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.root, { backgroundColor: colors.background }]}
+    >
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
         <View style={styles.titleRow}>
           <Text style={[styles.brandTitle, { color: colors.text }]}>Jjan!</Text>
@@ -173,13 +182,15 @@ export default function FeedScreen() {
             </Pressable>
           </View>
 
-          <Pressable
-            onPress={() => router.push('/(tabs)/checkin')}
-            style={[styles.newBtn, { backgroundColor: colors.accent }]}
-          >
-            <Plus size={16} color={colors.accentText} strokeWidth={2.5} />
-            <Text style={[styles.newBtnText, { color: colors.accentText }]}>Pour</Text>
-          </Pressable>
+          {!isWeb && (
+            <Pressable
+              onPress={() => router.push('/(tabs)/checkin')}
+              style={[styles.newBtn, { backgroundColor: colors.accent }]}
+            >
+              <Plus size={16} color={colors.accentText} strokeWidth={2.5} />
+              <Text style={[styles.newBtnText, { color: colors.accentText }]}>Pour</Text>
+            </Pressable>
+          )}
         </View>
       </View>
 
@@ -207,7 +218,8 @@ export default function FeedScreen() {
               checkin={item}
               currentUserId={profile?.id ?? ''}
               onPressLocation={(c) => setSelectedPinModal(c)}
-              onToggleCheers={handleToggleCheers}
+              onPressPost={handleOpenPost}
+              onToggleReaction={handleToggleReaction}
               onDelete={handleDelete}
             />
           )}
@@ -304,13 +316,19 @@ export default function FeedScreen() {
               )}
 
               <View style={styles.bubbleFooter}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.bubbleUsername, { color: colors.text }]}
+                <Pressable
+                  onPress={() => router.push(`/user/${selectedMapPin.user_id}`)}
+                  style={{ flex: 1 }}
                 >
-                  @{selectedMapPin.profile?.username ?? 'friend'}
-                </Text>
-                <View
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.bubbleUsername, { color: colors.text }]}
+                  >
+                    @{selectedMapPin.profile?.username ?? 'friend'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => handleOpenPost(selectedMapPin)}
                   style={[
                     styles.bubbleDrinkBadge,
                     { backgroundColor: colors.surfaceElevated },
@@ -322,7 +340,7 @@ export default function FeedScreen() {
                     strokeColor={colors.text}
                     size={16}
                   />
-                </View>
+                </Pressable>
               </View>
             </View>
           )}
@@ -412,6 +430,9 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 14,
     paddingBottom: 32,
+    maxWidth: 560,
+    width: '100%',
+    alignSelf: 'center',
   },
   emptyBox: {
     paddingVertical: 64,

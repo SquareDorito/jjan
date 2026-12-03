@@ -2,11 +2,15 @@ import { Tabs } from 'expo-router';
 import { Home, PlusCircle, User, Users } from 'lucide-react-native';
 import React from 'react';
 import { Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/context/ThemeContext';
 
 export default function TabsLayout() {
   const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const isWeb = Platform.OS === 'web';
+  const bottomPadding = isWeb ? 8 : Math.max(insets.bottom, 8);
 
   return (
     <Tabs
@@ -17,8 +21,9 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: colors.tabBarBg,
           borderTopColor: colors.border,
-          height: Platform.OS === 'ios' ? 84 : 64,
+          height: 56 + bottomPadding,
           paddingTop: 6,
+          paddingBottom: bottomPadding,
         },
         tabBarLabelStyle: {
           fontSize: 11,
@@ -39,6 +44,7 @@ export default function TabsLayout() {
         options={{
           title: 'Jjan!',
           tabBarLabel: 'Check In',
+          href: isWeb ? null : undefined,
           tabBarIcon: ({ color, size }) => <PlusCircle color={color} size={size} />,
         }}
       />

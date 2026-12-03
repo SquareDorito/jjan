@@ -1,9 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImageManipulator from 'expo-image-manipulator';
+import { Platform } from 'react-native';
 
 import { DEMO_PROFILE } from '@/context/AuthContext';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { Checkin, DrinkItem, Friendship, Profile } from '@/types/models';
+import {
+  Checkin,
+  Comment,
+  DrinkItem,
+  Friendship,
+  InviteCode,
+  Profile,
+} from '@/types/models';
 
 // ---------------------------------------------------------------------------
 // Demo Mode In-Memory Store (for instant preview before Supabase .env is set)
@@ -35,7 +43,49 @@ let demoCheckins: Checkin[] = [
         checkin_id: 'demo-c-1',
         user_id: 'demo-alex',
         emoji: '🍻',
-        created_at: new Date().toISOString(),
+        created_at: new Date(Date.now() - 18 * 60 * 1000).toISOString(),
+        profile: DEMO_FRIENDS[1],
+      },
+      {
+        id: 'demo-r-2',
+        checkin_id: 'demo-c-1',
+        user_id: 'demo-sam',
+        emoji: '🔥',
+        created_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
+        profile: DEMO_FRIENDS[2],
+      },
+    ],
+    tags: [
+      {
+        checkin_id: 'demo-c-1',
+        tagged_user_id: 'demo-alex',
+        profile: DEMO_FRIENDS[1],
+      },
+    ],
+    comments: [
+      {
+        id: 'demo-cm-1',
+        checkin_id: 'demo-c-1',
+        user_id: 'demo-alex',
+        body: 'Save me a seat by the grill!!',
+        created_at: new Date(Date.now() - 16 * 60 * 1000).toISOString(),
+        profile: DEMO_FRIENDS[1],
+      },
+      {
+        id: 'demo-cm-2',
+        checkin_id: 'demo-c-1',
+        user_id: 'demo-sam',
+        body: 'Omw in 15, order a bottle of peach soju 🍑',
+        created_at: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
+        profile: DEMO_FRIENDS[2],
+      },
+      {
+        id: 'demo-cm-3',
+        checkin_id: 'demo-c-1',
+        user_id: 'demo-minji',
+        body: 'Already on round 2 hurry up 😂',
+        created_at: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
+        profile: DEMO_FRIENDS[0],
       },
     ],
   },
@@ -53,7 +103,27 @@ let demoCheckins: Checkin[] = [
     location_name: 'East Village, NYC',
     created_at: new Date(Date.now() - 95 * 60 * 1000).toISOString(),
     profile: DEMO_FRIENDS[1],
-    reactions: [],
+    reactions: [
+      {
+        id: 'demo-r-3',
+        checkin_id: 'demo-c-2',
+        user_id: 'demo-minji',
+        emoji: '🥂',
+        created_at: new Date(Date.now() - 80 * 60 * 1000).toISOString(),
+        profile: DEMO_FRIENDS[0],
+      },
+    ],
+    tags: [],
+    comments: [
+      {
+        id: 'demo-cm-4',
+        checkin_id: 'demo-c-2',
+        user_id: 'demo-minji',
+        body: 'Need that crispness rn',
+        created_at: new Date(Date.now() - 75 * 60 * 1000).toISOString(),
+        profile: DEMO_FRIENDS[0],
+      },
+    ],
   },
   {
     id: 'demo-c-3',
@@ -70,6 +140,51 @@ let demoCheckins: Checkin[] = [
     created_at: new Date(Date.now() - 3.5 * 60 * 60 * 1000).toISOString(),
     profile: DEMO_FRIENDS[2],
     reactions: [],
+    tags: [],
+    comments: [],
+  },
+  {
+    id: 'demo-c-4',
+    user_id: DEMO_PROFILE.id,
+    drink_id: 'somaek',
+    drink_name: 'Somaek',
+    drink_category: 'soju_sake',
+    note: 'Golden ratio pour ✨',
+    back_photo_url: null,
+    front_photo_url: null,
+    latitude: 40.7478,
+    longitude: -73.9868,
+    location_name: 'Koreatown, NYC',
+    created_at: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
+    profile: DEMO_PROFILE,
+    reactions: [
+      {
+        id: 'demo-r-4',
+        checkin_id: 'demo-c-4',
+        user_id: 'demo-minji',
+        emoji: '🍻',
+        created_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+        profile: DEMO_FRIENDS[0],
+      },
+    ],
+    tags: [
+      {
+        checkin_id: 'demo-c-4',
+        tagged_user_id: 'demo-minji',
+        profile: DEMO_FRIENDS[0],
+      },
+    ],
+    comments: [],
+  },
+];
+
+let demoInviteCodes: InviteCode[] = [
+  {
+    code: 'JJAN-7K2P',
+    created_by: DEMO_PROFILE.id,
+    max_uses: 1,
+    use_count: 0,
+    created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
   },
 ];
 
@@ -129,30 +244,70 @@ async function uploadCheckinPhoto(
   return data.publicUrl;
 }
 
+const CHECKIN_RICH_SELECT = `
+  *,
+  profile:profiles!checkins_user_id_fkey(*),
+  reactions(*, profile:profiles(*)),
+  tags:checkin_tags(checkin_id, tagged_user_id, created_at, profile:profiles(*)),
+  comments(*, profile:profiles(*))
+`;
+
+const CHECKIN_FALLBACK_SELECT = `
+  *,
+  profile:profiles!checkins_user_id_fkey(*),
+  reactions(*, profile:profiles(*))
+`;
+
+function isMissingRelationError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  return (
+    err.code === 'PGRST200' ||
+    err.code === 'PGRST205' ||
+    err.code === '42P01' ||
+    /relationship|does not exist|schema cache/i.test(err.message ?? '')
+  );
+}
+
+function normalizeCheckin(raw: Checkin): Checkin {
+  const sortedComments = [...(raw.comments ?? [])].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  );
+  return {
+    ...raw,
+    reactions: raw.reactions ?? [],
+    tags: raw.tags ?? [],
+    comments: sortedComments,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Check-ins API
 // ---------------------------------------------------------------------------
 export async function fetchFeedCheckins(demoMode: boolean): Promise<Checkin[]> {
   if (demoMode || !isSupabaseConfigured) {
-    return [...demoCheckins].sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
+    return [...demoCheckins]
+      .map(normalizeCheckin)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('checkins')
-    .select(
-      `
-      *,
-      profile:profiles(*),
-      reactions(*)
-    `
-    )
+    .select(CHECKIN_RICH_SELECT)
     .order('created_at', { ascending: false })
     .limit(60);
 
+  if (isMissingRelationError(error)) {
+    const fallback = await supabase
+      .from('checkins')
+      .select(CHECKIN_FALLBACK_SELECT)
+      .order('created_at', { ascending: false })
+      .limit(60);
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
+
   if (error) throw error;
-  return (data ?? []) as Checkin[];
+  return ((data ?? []) as unknown as Checkin[]).map(normalizeCheckin);
 }
 
 export async function fetchUserCheckins(
@@ -162,24 +317,59 @@ export async function fetchUserCheckins(
   if (demoMode || !isSupabaseConfigured) {
     return demoCheckins
       .filter((c) => c.user_id === userId)
+      .map(normalizeCheckin)
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('checkins')
-    .select(
-      `
-      *,
-      profile:profiles(*),
-      reactions(*)
-    `
-    )
+    .select(CHECKIN_RICH_SELECT)
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(200);
 
+  if (isMissingRelationError(error)) {
+    const fallback = await supabase
+      .from('checkins')
+      .select(CHECKIN_FALLBACK_SELECT)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(200);
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
+
   if (error) throw error;
-  return (data ?? []) as Checkin[];
+  return ((data ?? []) as unknown as Checkin[]).map(normalizeCheckin);
+}
+
+export async function fetchCheckinById(
+  checkinId: string,
+  demoMode: boolean
+): Promise<Checkin | null> {
+  if (demoMode || !isSupabaseConfigured) {
+    const found = demoCheckins.find((c) => c.id === checkinId);
+    return found ? normalizeCheckin(found) : null;
+  }
+
+  let { data, error } = await supabase
+    .from('checkins')
+    .select(CHECKIN_RICH_SELECT)
+    .eq('id', checkinId)
+    .maybeSingle();
+
+  if (isMissingRelationError(error)) {
+    const fallback = await supabase
+      .from('checkins')
+      .select(CHECKIN_FALLBACK_SELECT)
+      .eq('id', checkinId)
+      .maybeSingle();
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
+
+  if (error) throw error;
+  return data ? normalizeCheckin(data as unknown as Checkin) : null;
 }
 
 export async function uploadProfileAvatar(
@@ -374,13 +564,36 @@ export interface CreateCheckinInput {
   latitude?: number | null;
   longitude?: number | null;
   locationName?: string | null;
+  taggedFriendIds?: string[];
   demoMode: boolean;
 }
 
 export async function createCheckin(input: CreateCheckinInput): Promise<Checkin> {
+  if (Platform.OS === 'web') {
+    throw new Error('Jjan! on Web is view-only. Use the iOS or Android app to post a pour!');
+  }
+  const uniqueTagIds = Array.from(new Set(input.taggedFriendIds ?? [])).filter(
+    (id) => id && id !== input.userId
+  );
+
   if (input.demoMode || !isSupabaseConfigured) {
+    const newId = `demo-c-${Date.now()}`;
+    const demoTags = uniqueTagIds
+      .map((friendId) => {
+        const friend = DEMO_FRIENDS.find((f) => f.id === friendId);
+        return friend
+          ? {
+              checkin_id: newId,
+              tagged_user_id: friend.id,
+              created_at: new Date().toISOString(),
+              profile: friend,
+            }
+          : null;
+      })
+      .filter((t): t is NonNullable<typeof t> => t !== null);
+
     const newItem: Checkin = {
-      id: `demo-c-${Date.now()}`,
+      id: newId,
       user_id: DEMO_PROFILE.id,
       drink_id: input.drink.id,
       drink_name: input.drink.name,
@@ -394,6 +607,8 @@ export async function createCheckin(input: CreateCheckinInput): Promise<Checkin>
       created_at: new Date().toISOString(),
       profile: DEMO_PROFILE,
       reactions: [],
+      tags: demoTags,
+      comments: [],
     };
     demoCheckins = [newItem, ...demoCheckins];
     return newItem;
@@ -423,17 +638,30 @@ export async function createCheckin(input: CreateCheckinInput): Promise<Checkin>
       longitude: input.longitude ?? null,
       location_name: input.locationName?.trim() || null,
     })
-    .select(`*, profile:profiles(*), reactions(*)`)
+    .select(CHECKIN_FALLBACK_SELECT)
     .single();
 
   if (error) throw error;
+
+  // Best-effort insert for "Drinking With" tagged friends
+  if (uniqueTagIds.length > 0) {
+    await supabase
+      .from('checkin_tags')
+      .insert(
+        uniqueTagIds.map((taggedUserId) => ({
+          checkin_id: data.id,
+          tagged_user_id: taggedUserId,
+        }))
+      )
+      .then(() => {});
+  }
 
   // Fire-and-forget push notification to accepted friends
   supabase.functions
     .invoke('notify-friends', { body: { checkinId: data.id } })
     .catch(() => {});
 
-  return data as Checkin;
+  return normalizeCheckin(data as unknown as Checkin);
 }
 
 export async function deleteCheckin(checkinId: string, demoMode: boolean): Promise<void> {
@@ -473,6 +701,7 @@ export async function toggleReaction(
             user_id: userId,
             emoji,
             created_at: new Date().toISOString(),
+            profile: userId === DEMO_PROFILE.id ? { ...DEMO_PROFILE } : undefined,
           },
         ],
       };
@@ -491,17 +720,159 @@ export async function toggleReaction(
   if (existing) {
     await supabase.from('reactions').delete().eq('id', existing.id);
   } else {
-    await supabase.from('reactions').insert({
+    const { error } = await supabase.from('reactions').insert({
       checkin_id: checkinId,
       user_id: userId,
       emoji,
     });
+    if (!error) {
+      // Fire-and-forget push notification to post author
+      supabase.functions
+        .invoke('notify-friends', {
+          body: { type: 'reaction', checkinId, emoji },
+        })
+        .catch(() => {});
+    }
   }
 }
 
 // ---------------------------------------------------------------------------
-// Friends API
+// Comments API
 // ---------------------------------------------------------------------------
+export async function addComment(
+  checkinId: string,
+  userId: string,
+  rawBody: string,
+  demoMode: boolean,
+  authorProfile?: Profile
+): Promise<Comment> {
+  if (Platform.OS === 'web') {
+    throw new Error('Jjan! on Web is view-only. Use the iOS or Android app to comment!');
+  }
+  const body = rawBody.trim();
+  if (!body) {
+    throw new Error('Write a comment first!');
+  }
+  if (body.length > 280) {
+    throw new Error('Keep comments under 280 characters.');
+  }
+
+  if (demoMode || !isSupabaseConfigured) {
+    const newComment: Comment = {
+      id: `demo-cm-${Date.now()}`,
+      checkin_id: checkinId,
+      user_id: userId,
+      body,
+      created_at: new Date().toISOString(),
+      profile: authorProfile ?? DEMO_PROFILE,
+    };
+    demoCheckins = demoCheckins.map((c) =>
+      c.id === checkinId ? { ...c, comments: [...(c.comments ?? []), newComment] } : c
+    );
+    return newComment;
+  }
+
+  const { data, error } = await supabase
+    .from('comments')
+    .insert({
+      checkin_id: checkinId,
+      user_id: userId,
+      body,
+    })
+    .select('*, profile:profiles(*)')
+    .single();
+
+  if (error) {
+    if (isMissingRelationError(error)) {
+      throw new Error('Comments table not set up yet — run the latest SQL migration in Supabase.');
+    }
+    throw error;
+  }
+
+  // Fire-and-forget push notification to the post author & other commenters
+  supabase.functions
+    .invoke('notify-friends', { body: { type: 'comment', commentId: data.id } })
+    .catch(() => {});
+
+  return data as unknown as Comment;
+}
+
+export async function deleteComment(
+  commentId: string,
+  checkinId: string,
+  demoMode: boolean
+): Promise<void> {
+  if (demoMode || !isSupabaseConfigured) {
+    demoCheckins = demoCheckins.map((c) =>
+      c.id === checkinId
+        ? { ...c, comments: (c.comments ?? []).filter((cm) => cm.id !== commentId) }
+        : c
+    );
+    return;
+  }
+
+  const { error } = await supabase.from('comments').delete().eq('id', commentId);
+  if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Public Profiles & Friends API
+// ---------------------------------------------------------------------------
+export async function fetchPublicProfile(
+  targetUserId: string,
+  demoMode: boolean
+): Promise<Profile | null> {
+  if (demoMode || !isSupabaseConfigured) {
+    if (targetUserId === DEMO_PROFILE.id) return { ...DEMO_PROFILE };
+    const found = DEMO_FRIENDS.find((f) => f.id === targetUserId);
+    return found ? { ...found } : null;
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', targetUserId)
+    .maybeSingle();
+
+  if (error) throw error;
+  return (data as Profile | null) ?? null;
+}
+
+export async function fetchFriendshipWithUser(
+  currentUserId: string,
+  targetUserId: string,
+  demoMode: boolean
+): Promise<Friendship | null> {
+  if (currentUserId === targetUserId) return null;
+
+  if (demoMode || !isSupabaseConfigured) {
+    return (
+      demoFriendships.find(
+        (f) =>
+          (f.requester_id === currentUserId && f.addressee_id === targetUserId) ||
+          (f.requester_id === targetUserId && f.addressee_id === currentUserId)
+      ) ?? null
+    );
+  }
+
+  const { data, error } = await supabase
+    .from('friendships')
+    .select(
+      `
+      *,
+      requester:profiles!friendships_requester_id_fkey(*),
+      addressee:profiles!friendships_addressee_id_fkey(*)
+    `
+    )
+    .or(
+      `and(requester_id.eq.${currentUserId},addressee_id.eq.${targetUserId}),and(requester_id.eq.${targetUserId},addressee_id.eq.${currentUserId})`
+    )
+    .maybeSingle();
+
+  if (error) throw error;
+  return (data as Friendship | null) ?? null;
+}
+
 export async function fetchFriendships(
   userId: string,
   demoMode: boolean
@@ -581,12 +952,25 @@ export async function sendFriendRequest(
     return;
   }
 
-  const { error } = await supabase.from('friendships').insert({
-    requester_id: requesterId,
-    addressee_id: addresseeId,
-    status: 'pending',
-  });
+  const { data, error } = await supabase
+    .from('friendships')
+    .insert({
+      requester_id: requesterId,
+      addressee_id: addresseeId,
+      status: 'pending',
+    })
+    .select('id')
+    .single();
   if (error) throw error;
+
+  if (data?.id) {
+    // Fire-and-forget push notification to the recipient
+    supabase.functions
+      .invoke('notify-friends', {
+        body: { type: 'friend_request', friendshipId: data.id },
+      })
+      .catch(() => {});
+  }
 }
 
 export async function acceptFriendRequest(
@@ -605,6 +989,13 @@ export async function acceptFriendRequest(
     .update({ status: 'accepted' })
     .eq('id', friendshipId);
   if (error) throw error;
+
+  // Fire-and-forget push notification to the requester
+  supabase.functions
+    .invoke('notify-friends', {
+      body: { type: 'friend_accepted', friendshipId },
+    })
+    .catch(() => {});
 }
 
 export async function removeFriendship(
@@ -715,4 +1106,133 @@ export async function toggleStarredFriend(
   }
 
   return nextStarred;
+}
+
+// ---------------------------------------------------------------------------
+// Invite Codes API (Gated beta + auto-friend on redeem)
+// ---------------------------------------------------------------------------
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateInviteCodeString(): string {
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    const idx = Math.floor(Math.random() * INVITE_ALPHABET.length);
+    suffix += INVITE_ALPHABET[idx];
+  }
+  return `JJAN-${suffix}`;
+}
+
+export async function fetchMyInviteCodes(
+  userId: string,
+  demoMode: boolean
+): Promise<InviteCode[]> {
+  if (demoMode || !isSupabaseConfigured) {
+    return [...demoInviteCodes];
+  }
+
+  const { data, error } = await supabase
+    .from('invite_codes')
+    .select('*')
+    .eq('created_by', userId)
+    .order('created_at', { ascending: false })
+    .limit(20);
+
+  if (error) {
+    if (isMissingRelationError(error)) return [];
+    throw error;
+  }
+  return (data ?? []) as InviteCode[];
+}
+
+export async function createInviteCode(
+  userId: string,
+  maxUses: number,
+  demoMode: boolean
+): Promise<InviteCode> {
+  const safeMaxUses = Math.max(1, Math.min(25, Math.round(maxUses)));
+
+  if (demoMode || !isSupabaseConfigured) {
+    const created: InviteCode = {
+      code: generateInviteCodeString(),
+      created_by: userId,
+      max_uses: safeMaxUses,
+      use_count: 0,
+      created_at: new Date().toISOString(),
+    };
+    demoInviteCodes = [created, ...demoInviteCodes];
+    return created;
+  }
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = generateInviteCodeString();
+    const { data, error } = await supabase
+      .from('invite_codes')
+      .insert({
+        code,
+        created_by: userId,
+        max_uses: safeMaxUses,
+      })
+      .select('*')
+      .single();
+
+    if (!error && data) {
+      return data as InviteCode;
+    }
+    if (error?.code === '23505') {
+      continue;
+    }
+    if (isMissingRelationError(error)) {
+      throw new Error('Invite codes table not set up yet — run the latest SQL migration in Supabase.');
+    }
+    throw new Error(error?.message || 'Could not create invite code.');
+  }
+  throw new Error('Could not generate a unique code. Please try again.');
+}
+
+export async function deleteInviteCode(code: string, demoMode: boolean): Promise<void> {
+  if (demoMode || !isSupabaseConfigured) {
+    demoInviteCodes = demoInviteCodes.filter((ic) => ic.code !== code);
+    return;
+  }
+
+  const { error } = await supabase.from('invite_codes').delete().eq('code', code);
+  if (error) throw error;
+}
+
+export interface RedeemInviteResult {
+  ok: boolean;
+  inviter_username: string | null;
+  inviter_display_name: string | null;
+}
+
+export async function redeemInviteCode(
+  rawCode: string,
+  demoMode: boolean
+): Promise<RedeemInviteResult> {
+  const normalized = rawCode.trim().toUpperCase();
+  if (!normalized) {
+    throw new Error('Enter an invite code first.');
+  }
+
+  if (demoMode || !isSupabaseConfigured) {
+    return {
+      ok: true,
+      inviter_username: 'minji',
+      inviter_display_name: 'Minji',
+    };
+  }
+
+  const { data, error } = await supabase.rpc('redeem_invite_code', {
+    p_code: normalized,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Invalid invite code.');
+  }
+
+  return (data ?? {
+    ok: true,
+    inviter_username: null,
+    inviter_display_name: null,
+  }) as RedeemInviteResult;
 }

@@ -38,6 +38,7 @@ export interface Profile {
   avatar_url?: string | null;
   username_updated_at?: string | null;
   expo_push_token?: string | null;
+  invite_verified?: boolean;
   created_at?: string;
 }
 
@@ -46,6 +47,31 @@ export interface Reaction {
   checkin_id: string;
   user_id: string;
   emoji: string;
+  created_at: string;
+  profile?: Profile;
+}
+
+export interface CheckinTag {
+  checkin_id: string;
+  tagged_user_id: string;
+  created_at?: string;
+  profile?: Profile;
+}
+
+export interface Comment {
+  id: string;
+  checkin_id: string;
+  user_id: string;
+  body: string;
+  created_at: string;
+  profile?: Profile;
+}
+
+export interface InviteCode {
+  code: string;
+  created_by: string | null;
+  max_uses: number;
+  use_count: number;
   created_at: string;
 }
 
@@ -64,6 +90,8 @@ export interface Checkin {
   created_at: string;
   profile?: Profile;
   reactions?: Reaction[];
+  tags?: CheckinTag[];
+  comments?: Comment[];
 }
 
 export interface Friendship {
