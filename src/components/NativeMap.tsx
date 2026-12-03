@@ -17,6 +17,7 @@ export interface NativeMapProps {
   isDark: boolean;
   showsUserLocation?: boolean;
   onPressPin?: (pinId: string) => void;
+  onPressMap?: () => void;
 }
 
 export function NativeMap({
@@ -26,6 +27,7 @@ export function NativeMap({
   isDark,
   showsUserLocation = false,
   onPressPin,
+  onPressMap,
 }: NativeMapProps) {
   return (
     <MapView
@@ -33,15 +35,23 @@ export function NativeMap({
       userInterfaceStyle={isDark ? 'dark' : 'light'}
       initialRegion={initialRegion}
       showsUserLocation={showsUserLocation}
+      onPress={onPressMap}
     >
       {pins.map((pin) => (
         <Marker
           key={pin.id}
           coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
-          title={pin.title}
-          description={pin.description}
+          title={onPressPin ? undefined : pin.title}
+          description={onPressPin ? undefined : pin.description}
           pinColor={pinColor}
-          onPress={onPressPin ? () => onPressPin(pin.id) : undefined}
+          onPress={
+            onPressPin
+              ? (e) => {
+                  e.stopPropagation();
+                  onPressPin(pin.id);
+                }
+              : undefined
+          }
         />
       ))}
     </MapView>

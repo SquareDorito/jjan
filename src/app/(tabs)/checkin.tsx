@@ -30,7 +30,7 @@ import { DrinkItem } from '@/types/models';
 
 export default function CheckInScreen() {
   const { colors } = useAppTheme();
-  const { ghostMode, settingsLoaded, setGhostMode } = useSettings();
+  const { ghostMode: profileGhostMode, settingsLoaded } = useSettings();
   const { profile, demoMode } = useAuth();
   const router = useRouter();
 
@@ -39,6 +39,9 @@ export default function CheckInScreen() {
   const [backPhotoUri, setBackPhotoUri] = useState<string | null>(null);
   const [frontPhotoUri, setFrontPhotoUri] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+
+  // Per-post ghost mode: defaults to profile-level ghostMode
+  const [postGhostMode, setPostGhostMode] = useState(profileGhostMode);
 
   const [locationLoading, setLocationLoading] = useState(false);
   const [latitude, setLatitude] = useState<number | null>(null);
@@ -53,10 +56,16 @@ export default function CheckInScreen() {
     hasPhotosRef.current = hasPhotos;
   }, [hasPhotos]);
 
-  const ghostModeRef = useRef(ghostMode);
+  const postGhostModeRef = useRef(postGhostMode);
   useEffect(() => {
-    ghostModeRef.current = ghostMode;
-  }, [ghostMode]);
+    postGhostModeRef.current = postGhostMode;
+  }, [postGhostMode]);
+
+  // Keep per-post default synced when settings load or profile-level Ghost Mode changes
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    setPostGhostMode(profileGhostMode);
+  }, [profileGhostMode, settingsLoaded]);
 
   const latitudeRef = useRef(latitude);
   useEffect(() => {
@@ -76,7 +85,7 @@ export default function CheckInScreen() {
 
   const attachCurrentLocation = useCallback(async (opts?: { silent?: boolean }) => {
     const silent = opts?.silent ?? false;
-    if (ghostModeRef.current || locationLoadingRef.current) return;
+    if (postGhostModeRef.current || locationLoadingRef.current) return;
 
     setLocationLoading(true);
     try {
@@ -92,8 +101,8 @@ export default function CheckInScreen() {
         accuracy: Location.Accuracy.Balanced,
       });
 
-      // If user enabled Ghost Mode while GPS was resolving, discard result
-      if (ghostModeRef.current) return;
+      // If user enabled Ghost Mode for this post while GPS was resolving, discard result
+      if (postGhostModeRef.current) return;
 
       setLatitude(pos.coords.latitude);
       setLongitude(pos.coords.longitude);
@@ -102,7 +111,7 @@ export default function CheckInScreen() {
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
       });
-      if (ghostModeRef.current) return;
+      if (postGhostModeRef.current) return;
 
       const first = places[0];
       if (first) {
@@ -132,11 +141,11 @@ export default function CheckInScreen() {
     }, [])
   );
 
-  // Automatically drop a location pin on focus unless Ghost Mode is enabled
+  // Automatically drop a location pin on focus unless per-post Ghost Mode is enabled
   useFocusEffect(
     useCallback(() => {
       if (!settingsLoaded) return;
-      if (ghostModeRef.current) {
+      if (postGhostModeRef.current) {
         clearLocation();
       } else if (latitudeRef.current == null) {
         attachCurrentLocation({ silent: true });
@@ -144,21 +153,21 @@ export default function CheckInScreen() {
     }, [settingsLoaded, attachCurrentLocation, clearLocation])
   );
 
-  // If Ghost Mode is toggled ON, immediately wipe location; if toggled OFF, auto-drop pin
-  const prevGhostModeRef = useRef(ghostMode);
+  // If per-post Ghost Mode is toggled ON, immediately wipe location; if OFF, auto-drop pin
+  const prevPostGhostModeRef = useRef(postGhostMode);
   useEffect(() => {
     if (!settingsLoaded) return;
-    if (ghostMode) {
+    if (postGhostMode) {
       clearLocation();
-    } else if (prevGhostModeRef.current && latitudeRef.current == null) {
+    } else if (prevPostGhostModeRef.current && latitudeRef.current == null) {
       attachCurrentLocation({ silent: true });
     }
-    prevGhostModeRef.current = ghostMode;
-  }, [ghostMode, settingsLoaded, attachCurrentLocation, clearLocation]);
+    prevPostGhostModeRef.current = postGhostMode;
+  }, [postGhostMode, settingsLoaded, attachCurrentLocation, clearLocation]);
 
-  const handleToggleGhostMode = () => {
+  const handleTogglePostGhostMode = () => {
     Haptics.selectionAsync().catch(() => {});
-    setGhostMode(!ghostMode);
+    setPostGhostMode((prev) => !prev);
   };
 
   const handlePost = async () => {
@@ -175,18 +184,19 @@ export default function CheckInScreen() {
         note,
         backPhotoUri,
         frontPhotoUri,
-        latitude: ghostMode ? null : latitude,
-        longitude: ghostMode ? null : longitude,
-        locationName: ghostMode ? null : locationName.trim() || null,
+        latitude: postGhostMode ? null : latitude,
+        longitude: postGhostMode ? null : longitude,
+        locationName: postGhostMode ? null : locationName.trim() || null,
         demoMode,
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 
-      // Reset form and jump to Feed
+      // Reset form (returning per-post ghost mode to profile default) and jump to Feed
       setSelectedDrink(null);
       setNote('');
       setBackPhotoUri(null);
       setFrontPhotoUri(null);
+      setPostGhostMode(profileGhostMode);
       clearLocation();
       router.push('/(tabs)');
     } catch (err) {
@@ -200,29 +210,52 @@ export default function CheckInScreen() {
     <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
         <Text style={[styles.headerTitle, { color: colors.text }]}>New Jjan!</Text>
-        <Pressable
-          onPress={handlePost}
-          disabled={!selectedDrink || posting}
-          style={[
-            styles.postBtn,
-            {
-              backgroundColor: selectedDrink ? colors.accent : colors.surfaceElevated,
-            },
-          ]}
-        >
-          {posting ? (
-            <ActivityIndicator size="small" color={colors.accentText} />
-          ) : (
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={handleTogglePostGhostMode}
+            accessibilityLabel="Toggle Ghost Mode for this post"
+            style={[
+              styles.headerGhostPill,
+              {
+                backgroundColor: postGhostMode ? colors.accentSoft : colors.surfaceElevated,
+                borderColor: postGhostMode ? colors.accent : colors.border,
+              },
+            ]}
+          >
+            <Ghost size={14} color={postGhostMode ? colors.accent : colors.textSecondary} />
             <Text
               style={[
-                styles.postBtnText,
-                { color: selectedDrink ? colors.accentText : colors.textMuted },
+                styles.headerGhostText,
+                { color: postGhostMode ? colors.accent : colors.textSecondary },
               ]}
             >
-              Post Jjan!
+              {postGhostMode ? 'Ghost ON' : 'Ghost'}
             </Text>
-          )}
-        </Pressable>
+          </Pressable>
+          <Pressable
+            onPress={handlePost}
+            disabled={!selectedDrink || posting}
+            style={[
+              styles.postBtn,
+              {
+                backgroundColor: selectedDrink ? colors.accent : colors.surfaceElevated,
+              },
+            ]}
+          >
+            {posting ? (
+              <ActivityIndicator size="small" color={colors.accentText} />
+            ) : (
+              <Text
+                style={[
+                  styles.postBtnText,
+                  { color: selectedDrink ? colors.accentText : colors.textMuted },
+                ]}
+              >
+                Post Jjan!
+              </Text>
+            )}
+          </Pressable>
+        </View>
       </View>
 
       <KeyboardAvoidingView
@@ -341,7 +374,7 @@ export default function CheckInScreen() {
                 </Pressable>
               )}
 
-              {!ghostMode && (
+              {!postGhostMode && (
                 <Pressable
                   onPress={() => attachCurrentLocation({ silent: false })}
                   disabled={locationLoading}
@@ -373,30 +406,32 @@ export default function CheckInScreen() {
               )}
 
               <Pressable
-                onPress={handleToggleGhostMode}
+                onPress={handleTogglePostGhostMode}
                 style={[
                   styles.actionCard,
                   {
-                    backgroundColor: ghostMode ? colors.accentSoft : colors.surface,
-                    borderColor: ghostMode ? colors.accent : colors.border,
+                    backgroundColor: postGhostMode ? colors.accentSoft : colors.surface,
+                    borderColor: postGhostMode ? colors.accent : colors.border,
                   },
                 ]}
               >
-                <Ghost size={20} color={ghostMode ? colors.accent : colors.textSecondary} />
+                <Ghost size={20} color={postGhostMode ? colors.accent : colors.textSecondary} />
                 <Text style={[styles.actionCardTitle, { color: colors.text }]}>
-                  {ghostMode ? 'Ghost Mode ON' : 'Ghost Mode'}
+                  {postGhostMode ? 'Ghost (This Post)' : 'Ghost Mode'}
                 </Text>
                 <Text
                   numberOfLines={1}
                   style={[styles.actionCardSub, { color: colors.textMuted }]}
                 >
-                  {ghostMode ? 'Location hidden — tap to show' : 'Hide my location'}
+                  {postGhostMode
+                    ? 'Location hidden on this post'
+                    : 'Hide location on this post'}
                 </Text>
               </Pressable>
             </View>
 
             {/* Editable place name once pinned (or allow manual bar name) */}
-            {!ghostMode && (latitude != null || locationName.length > 0) && (
+            {!postGhostMode && (latitude != null || locationName.length > 0) && (
               <View
                 style={[
                   styles.inlineInputRow,
@@ -478,6 +513,24 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '800',
     letterSpacing: -0.4,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerGhostPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  headerGhostText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   postBtn: {
     paddingHorizontal: 16,

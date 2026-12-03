@@ -24,6 +24,7 @@ export interface NativeMapProps {
   isDark: boolean;
   showsUserLocation?: boolean;
   onPressPin?: (pinId: string) => void;
+  onPressMap?: () => void;
 }
 
 /**

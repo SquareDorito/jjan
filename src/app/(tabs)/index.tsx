@@ -14,13 +14,14 @@ import {
 
 import { CheckinCard } from '@/components/CheckinCard';
 import { DrinkIcon } from '@/components/DrinkIcon';
+import { DualPhotoView } from '@/components/DualPhotoView';
 import { LocationPinModal } from '@/components/LocationPinModal';
 import { NativeMap } from '@/components/NativeMap';
+import { UserAvatar } from '@/components/UserAvatar';
 import { getDrinkById } from '@/constants/drinks';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { deleteCheckin, fetchFeedCheckins, toggleReaction } from '@/lib/api';
-import { formatRelativeTime } from '@/lib/time';
 import { Checkin } from '@/types/models';
 
 type FeedViewMode = 'scroll' | 'map';
@@ -239,6 +240,7 @@ export default function FeedScreen() {
               const found = mapCheckins.find((c) => c.id === pinId);
               if (found) setSelectedMapPin(found);
             }}
+            onPressMap={() => setSelectedMapPin(null)}
           />
 
           {/* Time-window status pill */}
@@ -259,47 +261,69 @@ export default function FeedScreen() {
           {selectedMapPin && selectedMapDrink && (
             <View
               style={[
-                styles.floatingCard,
+                styles.selfieBubble,
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
             >
-              <View style={styles.cardTop}>
-                <View style={styles.cardDrinkRow}>
+              {selectedMapPin.front_photo_url || selectedMapPin.back_photo_url ? (
+                <View style={styles.bubblePhotoWrap}>
+                  <DualPhotoView
+                    key={selectedMapPin.id}
+                    backPhotoUri={selectedMapPin.back_photo_url}
+                    frontPhotoUri={selectedMapPin.front_photo_url}
+                    defaultPrimary="front"
+                    aspectRatio={1}
+                    borderRadius={18}
+                  />
+                  <Pressable
+                    onPress={() => setSelectedMapPin(null)}
+                    style={styles.bubbleCloseOverlay}
+                    hitSlop={10}
+                  >
+                    <X size={15} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.bubbleNoPhotoTop}>
+                  <UserAvatar
+                    profile={selectedMapPin.profile}
+                    size={54}
+                    fallbackColor={colors.accent}
+                  />
+                  <Pressable
+                    onPress={() => setSelectedMapPin(null)}
+                    style={[
+                      styles.bubbleCloseBtn,
+                      { backgroundColor: colors.surfaceElevated },
+                    ]}
+                    hitSlop={10}
+                  >
+                    <X size={15} color={colors.textMuted} />
+                  </Pressable>
+                </View>
+              )}
+
+              <View style={styles.bubbleFooter}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.bubbleUsername, { color: colors.text }]}
+                >
+                  @{selectedMapPin.profile?.username ?? 'friend'}
+                </Text>
+                <View
+                  style={[
+                    styles.bubbleDrinkBadge,
+                    { backgroundColor: colors.surfaceElevated },
+                  ]}
+                >
                   <DrinkIcon
                     icon={selectedMapDrink.icon}
                     liquidColor={selectedMapDrink.liquidColor}
                     strokeColor={colors.text}
-                    size={26}
+                    size={16}
                   />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.cardTitle, { color: colors.text }]}>
-                      {selectedMapPin.profile?.display_name ?? 'Friend'} ·{' '}
-                      {selectedMapPin.drink_name}
-                    </Text>
-                    <Text style={[styles.cardMeta, { color: colors.textMuted }]}>
-                      {formatRelativeTime(selectedMapPin.created_at)}
-                    </Text>
-                  </View>
                 </View>
-                <Pressable onPress={() => setSelectedMapPin(null)} hitSlop={10}>
-                  <X size={18} color={colors.textMuted} />
-                </Pressable>
               </View>
-
-              {selectedMapPin.location_name ? (
-                <View style={styles.locRow}>
-                  <MapPin size={14} color={colors.accent} />
-                  <Text style={[styles.locText, { color: colors.textSecondary }]}>
-                    {selectedMapPin.location_name}
-                  </Text>
-                </View>
-              ) : null}
-
-              {selectedMapPin.note ? (
-                <Text style={[styles.noteText, { color: colors.text }]}>
-                  {selectedMapPin.note}
-                </Text>
-              ) : null}
             </View>
           )}
         </View>
@@ -429,51 +453,68 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  floatingCard: {
+  selfieBubble: {
     position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 18,
-    borderRadius: 16,
+    alignSelf: 'center',
+    bottom: 22,
+    width: 226,
+    borderRadius: 24,
     borderWidth: 1,
-    padding: 14,
+    padding: 8,
     gap: 8,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.24,
+    shadowRadius: 18,
+    elevation: 10,
   },
-  cardTop: {
+  bubblePhotoWrap: {
+    position: 'relative',
+  },
+  bubbleCloseOverlay: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(9, 9, 11, 0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bubbleNoPhotoTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    paddingHorizontal: 6,
+    paddingTop: 4,
   },
-  cardDrinkRow: {
+  bubbleCloseBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  bubbleFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    flex: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingBottom: 2,
+    gap: 8,
   },
-  cardTitle: {
-    fontSize: 15,
+  bubbleUsername: {
+    flex: 1,
+    fontSize: 14,
     fontWeight: '700',
   },
-  cardMeta: {
-    fontSize: 12,
-  },
-  locRow: {
-    flexDirection: 'row',
+  bubbleDrinkBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
-    gap: 6,
-  },
-  locText: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  noteText: {
-    fontSize: 14,
-    lineHeight: 19,
+    justifyContent: 'center',
   },
 });

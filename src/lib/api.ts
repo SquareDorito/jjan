@@ -94,6 +94,8 @@ let demoFriendships: Friendship[] = [
   },
 ];
 
+let demoStarredFriendIds = new Set<string>([DEMO_FRIENDS[0].id]);
+
 // ---------------------------------------------------------------------------
 // Photo Compression & Upload
 // ---------------------------------------------------------------------------
@@ -223,6 +225,144 @@ export async function uploadProfileAvatar(
   await supabase.from('profiles').update({ avatar_url: publicUrl }).eq('id', userId);
 
   return publicUrl;
+}
+
+export const USERNAME_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const USERNAME_REGEX = /^[a-z0-9_]{2,24}$/;
+
+export function getUsernameCooldownRemainingMs(
+  usernameUpdatedAt?: string | null
+): number {
+  if (!usernameUpdatedAt) return 0;
+  const lastMs = new Date(usernameUpdatedAt).getTime();
+  if (Number.isNaN(lastMs)) return 0;
+  return Math.max(0, lastMs + USERNAME_COOLDOWN_MS - Date.now());
+}
+
+export function formatCooldownRemaining(ms: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(ms / 60000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h`;
+  return `${minutes}m`;
+}
+
+export async function updateUsername(
+  userId: string,
+  currentUsername: string,
+  rawUsername: string,
+  lastUpdatedAt: string | null | undefined,
+  demoMode: boolean
+): Promise<{ username: string; username_updated_at: string }> {
+  const nextUsername = rawUsername.trim().toLowerCase().replace(/^@+/, '');
+
+  if (!USERNAME_REGEX.test(nextUsername)) {
+    throw new Error('Use 2–24 lowercase letters, numbers, or underscores.');
+  }
+
+  if (nextUsername === currentUsername.toLowerCase()) {
+    throw new Error("That's already your username!");
+  }
+
+  const cachedUpdatedAt = await AsyncStorage.getItem(
+    `jjan_username_updated_at_${userId}`
+  ).catch(() => null);
+
+  const effectiveLastMs = Math.max(
+    lastUpdatedAt ? new Date(lastUpdatedAt).getTime() || 0 : 0,
+    cachedUpdatedAt ? new Date(cachedUpdatedAt).getTime() || 0 : 0
+  );
+  if (effectiveLastMs > 0) {
+    const remainingMs = effectiveLastMs + USERNAME_COOLDOWN_MS - Date.now();
+    if (remainingMs > 0) {
+      throw new Error(
+        `You can switch your @username once a day. Try again in ${formatCooldownRemaining(
+          remainingMs
+        )}.`
+      );
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+
+  if (demoMode || !isSupabaseConfigured) {
+    const taken = DEMO_FRIENDS.some(
+      (f) => f.username.toLowerCase() === nextUsername
+    );
+    if (taken) {
+      throw new Error(`@${nextUsername} is already taken — try another!`);
+    }
+    DEMO_PROFILE.username = nextUsername;
+    DEMO_PROFILE.username_updated_at = nowIso;
+    demoCheckins = demoCheckins.map((c) =>
+      c.user_id === DEMO_PROFILE.id
+        ? { ...c, profile: { ...DEMO_PROFILE } }
+        : c
+    );
+    demoFriendships = demoFriendships.map((f) => ({
+      ...f,
+      requester: f.requester_id === DEMO_PROFILE.id ? { ...DEMO_PROFILE } : f.requester,
+      addressee: f.addressee_id === DEMO_PROFILE.id ? { ...DEMO_PROFILE } : f.addressee,
+    }));
+    await AsyncStorage.setItem(`jjan_username_updated_at_${userId}`, nowIso).catch(
+      () => {}
+    );
+    return { username: nextUsername, username_updated_at: nowIso };
+  }
+
+  // Pre-check uniqueness for a crisp, friendly error message
+  const { data: existing, error: lookupError } = await supabase
+    .from('profiles')
+    .select('id')
+    .eq('username', nextUsername)
+    .neq('id', userId)
+    .maybeSingle();
+
+  if (lookupError) {
+    throw lookupError;
+  }
+  if (existing) {
+    throw new Error(`@${nextUsername} is already taken — try another!`);
+  }
+
+  // Attempt update with username_updated_at; fall back cleanly if migration hasn't run yet
+  let { error } = await supabase
+    .from('profiles')
+    .update({ username: nextUsername, username_updated_at: nowIso })
+    .eq('id', userId);
+
+  if (
+    error &&
+    (error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      /username_updated_at/i.test(error.message ?? ''))
+  ) {
+    const fallback = await supabase
+      .from('profiles')
+      .update({ username: nextUsername })
+      .eq('id', userId);
+    error = fallback.error;
+  }
+
+  if (error) {
+    if (
+      error.code === '23505' ||
+      /duplicate key|unique constraint/i.test(error.message ?? '')
+    ) {
+      throw new Error(`@${nextUsername} is already taken — try another!`);
+    }
+    if (/24 hours/i.test(error.message ?? '')) {
+      throw new Error('You can only switch your @username once every 24 hours.');
+    }
+    throw new Error(error.message || 'Could not update username. Please try again.');
+  }
+
+  await AsyncStorage.setItem(`jjan_username_updated_at_${userId}`, nowIso).catch(
+    () => {}
+  );
+
+  return { username: nextUsername, username_updated_at: nowIso };
 }
 
 export interface CreateCheckinInput {
@@ -481,4 +621,98 @@ export async function removeFriendship(
     .delete()
     .eq('id', friendshipId);
   if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Starred Friends API (VIP push notifications)
+// ---------------------------------------------------------------------------
+const STARRED_STORAGE_PREFIX = 'jjan_starred_friends_';
+
+export async function fetchStarredFriendIds(
+  userId: string,
+  demoMode: boolean
+): Promise<string[]> {
+  if (demoMode || !isSupabaseConfigured) {
+    return Array.from(demoStarredFriendIds);
+  }
+
+  const { data, error } = await supabase
+    .from('starred_friends')
+    .select('friend_id')
+    .eq('user_id', userId);
+
+  if (error) {
+    // Graceful fallback if `starred_friends` table hasn't been created yet
+    const cached = await AsyncStorage.getItem(`${STARRED_STORAGE_PREFIX}${userId}`).catch(
+      () => null
+    );
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        // ignore parse error
+      }
+    }
+    return [];
+  }
+
+  const ids = (data ?? []).map((row) => row.friend_id as string);
+  await AsyncStorage.setItem(`${STARRED_STORAGE_PREFIX}${userId}`, JSON.stringify(ids)).catch(
+    () => {}
+  );
+  return ids;
+}
+
+export async function toggleStarredFriend(
+  userId: string,
+  friendId: string,
+  currentlyStarred: boolean,
+  demoMode: boolean
+): Promise<boolean> {
+  const nextStarred = !currentlyStarred;
+
+  if (demoMode || !isSupabaseConfigured) {
+    if (nextStarred) {
+      demoStarredFriendIds.add(friendId);
+    } else {
+      demoStarredFriendIds.delete(friendId);
+    }
+    return nextStarred;
+  }
+
+  // Update local cache optimistically
+  const cached = await AsyncStorage.getItem(`${STARRED_STORAGE_PREFIX}${userId}`).catch(
+    () => null
+  );
+  const currentSet = new Set<string>(cached ? JSON.parse(cached) : []);
+  if (nextStarred) {
+    currentSet.add(friendId);
+  } else {
+    currentSet.delete(friendId);
+  }
+  await AsyncStorage.setItem(
+    `${STARRED_STORAGE_PREFIX}${userId}`,
+    JSON.stringify(Array.from(currentSet))
+  ).catch(() => {});
+
+  if (nextStarred) {
+    const { error } = await supabase
+      .from('starred_friends')
+      .upsert({ user_id: userId, friend_id: friendId }, { onConflict: 'user_id,friend_id' });
+    if (error && !/starred_friends|relation.*does not exist/i.test(error.message ?? '')) {
+      throw error;
+    }
+  } else {
+    const { error } = await supabase
+      .from('starred_friends')
+      .delete()
+      .eq('user_id', userId)
+      .eq('friend_id', friendId);
+    if (error && !/starred_friends|relation.*does not exist/i.test(error.message ?? '')) {
+      throw error;
+    }
+  }
+
+  return nextStarred;
 }

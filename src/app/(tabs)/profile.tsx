@@ -1,11 +1,24 @@
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Camera, Ghost, LogOut, Moon, Smartphone, Sun } from 'lucide-react-native';
+import {
+  Camera,
+  Clock,
+  Ghost,
+  LogOut,
+  Moon,
+  Pencil,
+  Smartphone,
+  Sun,
+  X,
+} from 'lucide-react-native';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   RefreshControl,
   SafeAreaView,
@@ -13,6 +26,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
@@ -27,7 +41,10 @@ import { ThemeMode, useAppTheme } from '@/context/ThemeContext';
 import {
   deleteCheckin,
   fetchUserCheckins,
+  formatCooldownRemaining,
+  getUsernameCooldownRemainingMs,
   toggleReaction,
+  updateUsername,
   uploadProfileAvatar,
 } from '@/lib/api';
 import { Checkin } from '@/types/models';
@@ -41,7 +58,7 @@ interface DrinkCount {
 export default function ProfileScreen() {
   const { colors, mode, setMode } = useAppTheme();
   const { ghostMode, setGhostMode } = useSettings();
-  const { profile, demoMode, signOut, updateAvatarUrl } = useAuth();
+  const { profile, demoMode, signOut, updateAvatarUrl, updateUsernameLocal } = useAuth();
   const router = useRouter();
 
   const [posts, setPosts] = useState<Checkin[]>([]);
@@ -49,6 +66,51 @@ export default function ProfileScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [selectedPin, setSelectedPin] = useState<Checkin | null>(null);
+
+  // Username editor modal state
+  const [usernameModalOpen, setUsernameModalOpen] = useState(false);
+  const [usernameDraft, setUsernameDraft] = useState('');
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [savingUsername, setSavingUsername] = useState(false);
+
+  const openUsernameModal = () => {
+    if (!profile) return;
+    setUsernameDraft(profile.username);
+    setUsernameError(null);
+    setUsernameModalOpen(true);
+  };
+
+  const cooldownRemainingMs = getUsernameCooldownRemainingMs(profile?.username_updated_at);
+  const isUsernameOnCooldown = cooldownRemainingMs > 0;
+
+  const handleSaveUsername = async () => {
+    if (!profile || savingUsername) return;
+    setUsernameError(null);
+    setSavingUsername(true);
+    try {
+      const updated = await updateUsername(
+        profile.id,
+        profile.username,
+        usernameDraft,
+        profile.username_updated_at,
+        demoMode
+      );
+      updateUsernameLocal(updated.username, updated.username_updated_at);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.profile ? { ...p, profile: { ...p.profile, username: updated.username } } : p
+        )
+      );
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setUsernameModalOpen(false);
+    } catch (err) {
+      setUsernameError(
+        err instanceof Error ? err.message : 'Could not update username. Please try again.'
+      );
+    } finally {
+      setSavingUsername(false);
+    }
+  };
 
   const loadPosts = useCallback(async () => {
     if (!profile) return;
@@ -207,9 +269,23 @@ export default function ProfileScreen() {
               <Text style={[styles.heroName, { color: colors.text }]}>
                 {profile.display_name}
               </Text>
-              <Text style={[styles.heroHandle, { color: colors.textMuted }]}>
-                @{profile.username}
-              </Text>
+              <Pressable
+                onPress={openUsernameModal}
+                style={styles.heroHandleRow}
+                hitSlop={6}
+              >
+                <Text style={[styles.heroHandle, { color: colors.textMuted }]}>
+                  @{profile.username}
+                </Text>
+                <View
+                  style={[
+                    styles.editHandleBadge,
+                    { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
+                  ]}
+                >
+                  <Pencil size={11} color={colors.textSecondary} />
+                </View>
+              </Pressable>
               <Pressable onPress={handlePickAvatar} disabled={uploadingAvatar} hitSlop={6}>
                 <Text style={[styles.heroAction, { color: colors.accent }]}>
                   {uploadingAvatar
@@ -412,7 +488,14 @@ export default function ProfileScreen() {
                   key={post.id}
                   checkin={
                     profile
-                      ? { ...post, profile: { ...(post.profile ?? profile), avatar_url: profile.avatar_url } }
+                      ? {
+                          ...post,
+                          profile: {
+                            ...(post.profile ?? profile),
+                            avatar_url: profile.avatar_url,
+                            username: profile.username,
+                          },
+                        }
                       : post
                   }
                   currentUserId={profile?.id ?? ''}
@@ -427,6 +510,142 @@ export default function ProfileScreen() {
       </ScrollView>
 
       <LocationPinModal checkin={selectedPin} onClose={() => setSelectedPin(null)} />
+
+      {/* Switch @username Modal */}
+      <Modal
+        visible={usernameModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!savingUsername) setUsernameModalOpen(false);
+        }}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalBackdrop}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => !savingUsername && setUsernameModalOpen(false)}
+          />
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                Switch @username
+              </Text>
+              <Pressable
+                onPress={() => !savingUsername && setUsernameModalOpen(false)}
+                hitSlop={8}
+              >
+                <X size={20} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.modalSub, { color: colors.textMuted }]}>
+              You can switch once every 24 hours. Handles are unique across Jjan!.
+            </Text>
+
+            {isUsernameOnCooldown ? (
+              <View
+                style={[
+                  styles.cooldownBanner,
+                  { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                ]}
+              >
+                <Clock size={16} color={colors.accent} />
+                <Text style={[styles.cooldownText, { color: colors.text }]}>
+                  You already switched today — try again in{' '}
+                  <Text style={{ fontWeight: '800', color: colors.accent }}>
+                    {formatCooldownRemaining(cooldownRemainingMs)}
+                  </Text>
+                  .
+                </Text>
+              </View>
+            ) : (
+              <>
+                <View
+                  style={[
+                    styles.handleInputWrap,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: usernameError ? '#EF4444' : colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.atSign, { color: colors.textMuted }]}>@</Text>
+                  <TextInput
+                    value={usernameDraft}
+                    onChangeText={(text) => {
+                      setUsernameDraft(text.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+                      if (usernameError) setUsernameError(null);
+                    }}
+                    placeholder="your_handle"
+                    placeholderTextColor={colors.textMuted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoFocus
+                    maxLength={24}
+                    returnKeyType="done"
+                    onSubmitEditing={handleSaveUsername}
+                    editable={!savingUsername}
+                    style={[styles.handleInput, { color: colors.text }]}
+                  />
+                </View>
+
+                <Text style={[styles.handleHint, { color: colors.textMuted }]}>
+                  2–24 lowercase letters, numbers, or underscores.
+                </Text>
+
+                {usernameError && (
+                  <Text style={styles.handleError}>{usernameError}</Text>
+                )}
+              </>
+            )}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setUsernameModalOpen(false)}
+                disabled={savingUsername}
+                style={[
+                  styles.modalBtnSecondary,
+                  { backgroundColor: colors.surfaceElevated },
+                ]}
+              >
+                <Text style={[styles.modalBtnSecondaryText, { color: colors.text }]}>
+                  {isUsernameOnCooldown ? 'Got it' : 'Cancel'}
+                </Text>
+              </Pressable>
+
+              {!isUsernameOnCooldown && (
+                <Pressable
+                  onPress={handleSaveUsername}
+                  disabled={savingUsername || !usernameDraft.trim()}
+                  style={[
+                    styles.modalBtnPrimary,
+                    {
+                      backgroundColor: colors.accent,
+                      opacity: savingUsername || !usernameDraft.trim() ? 0.5 : 1,
+                    },
+                  ]}
+                >
+                  {savingUsername ? (
+                    <ActivityIndicator size="small" color={colors.accentText} />
+                  ) : (
+                    <Text style={[styles.modalBtnPrimaryText, { color: colors.accentText }]}>
+                      Save
+                    </Text>
+                  )}
+                </Pressable>
+              )}
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -493,8 +712,22 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.3,
   },
+  heroHandleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+  },
   heroHandle: {
     fontSize: 13,
+  },
+  editHandleBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heroAction: {
     fontSize: 13,
@@ -632,5 +865,100 @@ const styles = StyleSheet.create({
   },
   mutedHint: {
     fontSize: 13,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.52)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  modalSub: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  cooldownBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  cooldownText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  handleInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    height: 46,
+    gap: 4,
+  },
+  atSign: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  handleInput: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  handleHint: {
+    fontSize: 12,
+  },
+  handleError: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#EF4444',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  modalBtnSecondary: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBtnSecondaryText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  modalBtnPrimary: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBtnPrimaryText: {
+    fontSize: 14,
+    fontWeight: '800',
   },
 });

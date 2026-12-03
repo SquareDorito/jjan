@@ -1,5 +1,6 @@
+import * as Haptics from 'expo-haptics';
 import { useFocusEffect } from 'expo-router';
-import { Check, Search, UserPlus, X } from 'lucide-react-native';
+import { Check, Search, Star, UserPlus, X } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import {
   Alert,
@@ -18,9 +19,11 @@ import { useAppTheme } from '@/context/ThemeContext';
 import {
   acceptFriendRequest,
   fetchFriendships,
+  fetchStarredFriendIds,
   removeFriendship,
   searchProfiles,
   sendFriendRequest,
+  toggleStarredFriend,
 } from '@/lib/api';
 import { Friendship, Profile } from '@/types/models';
 
@@ -29,6 +32,7 @@ export default function FriendsScreen() {
   const { profile, demoMode } = useAuth();
 
   const [friendships, setFriendships] = useState<Friendship[]>([]);
+  const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Profile[]>([]);
   const [searching, setSearching] = useState(false);
@@ -36,12 +40,48 @@ export default function FriendsScreen() {
   const loadFriends = useCallback(async () => {
     if (!profile) return;
     try {
-      const data = await fetchFriendships(profile.id, demoMode);
+      const [data, stars] = await Promise.all([
+        fetchFriendships(profile.id, demoMode),
+        fetchStarredFriendIds(profile.id, demoMode),
+      ]);
       setFriendships(data);
+      setStarredIds(new Set(stars));
     } catch {
       // ignore transient error
     }
   }, [profile, demoMode]);
+
+  const handleToggleStar = async (friendId: string) => {
+    if (!profile) return;
+    const currentlyStarred = starredIds.has(friendId);
+    Haptics.selectionAsync().catch(() => {});
+
+    // Optimistic update
+    setStarredIds((prev) => {
+      const next = new Set(prev);
+      if (currentlyStarred) {
+        next.delete(friendId);
+      } else {
+        next.add(friendId);
+      }
+      return next;
+    });
+
+    try {
+      await toggleStarredFriend(profile.id, friendId, currentlyStarred, demoMode);
+    } catch {
+      // Revert on error
+      setStarredIds((prev) => {
+        const next = new Set(prev);
+        if (currentlyStarred) {
+          next.add(friendId);
+        } else {
+          next.delete(friendId);
+        }
+        return next;
+      });
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -82,10 +122,19 @@ export default function FriendsScreen() {
   const incomingRequests = friendships.filter(
     (f) => f.status === 'pending' && f.addressee_id === profile?.id
   );
-  const acceptedFriends = friendships.filter((f) => f.status === 'accepted');
 
   const getOtherProfile = (f: Friendship): Profile | undefined =>
     f.requester_id === profile?.id ? f.addressee : f.requester;
+
+  const acceptedFriends = friendships
+    .filter((f) => f.status === 'accepted')
+    .sort((a, b) => {
+      const aOther = getOtherProfile(a)?.id ?? '';
+      const bOther = getOtherProfile(b)?.id ?? '';
+      const aStar = starredIds.has(aOther) ? 1 : 0;
+      const bStar = starredIds.has(bOther) ? 1 : 0;
+      return bStar - aStar;
+    });
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
@@ -211,9 +260,16 @@ export default function FriendsScreen() {
 
         {/* Accepted Friends */}
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            YOUR CREW ({acceptedFriends.length})
-          </Text>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+              YOUR CREW ({acceptedFriends.length})
+            </Text>
+            {acceptedFriends.length > 0 && (
+              <Text style={[styles.starHint, { color: colors.textMuted }]}>
+                ⭐ Star for instant alerts
+              </Text>
+            )}
+          </View>
           {acceptedFriends.length === 0 ? (
             <Text style={[styles.mutedHint, { color: colors.textMuted }]}>
               Drinking solo? Search a @username above and rally the crew.
@@ -221,12 +277,16 @@ export default function FriendsScreen() {
           ) : (
             acceptedFriends.map((f) => {
               const friend = getOtherProfile(f);
+              const isStarred = friend ? starredIds.has(friend.id) : false;
               return (
                 <View
                   key={f.id}
                   style={[
                     styles.rowCard,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: isStarred ? colors.accent : colors.border,
+                    },
                   ]}
                 >
                   <UserAvatar profile={friend} size={36} fallbackColor={colors.accent} />
@@ -236,8 +296,30 @@ export default function FriendsScreen() {
                     </Text>
                     <Text style={[styles.rowHandle, { color: colors.textMuted }]}>
                       @{friend?.username ?? 'friend'}
+                      {isStarred ? ' · VIP alerts on' : ''}
                     </Text>
                   </View>
+                  {friend && (
+                    <Pressable
+                      onPress={() => handleToggleStar(friend.id)}
+                      hitSlop={8}
+                      accessibilityLabel={
+                        isStarred ? 'Unstar friend notifications' : 'Star friend for instant alerts'
+                      }
+                      style={[
+                        styles.starBtn,
+                        {
+                          backgroundColor: isStarred ? colors.accentSoft : colors.surfaceElevated,
+                        },
+                      ]}
+                    >
+                      <Star
+                        size={16}
+                        color={isStarred ? colors.accent : colors.textMuted}
+                        fill={isStarred ? colors.accent : 'transparent'}
+                      />
+                    </Pressable>
+                  )}
                   <Pressable
                     onPress={() =>
                       Alert.alert('Remove friend?', `Remove ${friend?.display_name ?? 'this friend'}?`, [
@@ -299,6 +381,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  starHint: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  starBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchBar: {
     flexDirection: 'row',

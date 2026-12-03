@@ -8,6 +8,7 @@ interface DualPhotoViewProps {
   frontPhotoUri: string | null;
   aspectRatio?: number;
   borderRadius?: number;
+  defaultPrimary?: 'back' | 'front';
 }
 
 /**
@@ -19,8 +20,9 @@ export function DualPhotoView({
   frontPhotoUri,
   aspectRatio = 4 / 5,
   borderRadius = 16,
+  defaultPrimary = 'back',
 }: DualPhotoViewProps) {
-  const [swapped, setSwapped] = useState(false);
+  const [swapped, setSwapped] = useState(defaultPrimary === 'front');
 
   const primaryUri = swapped ? frontPhotoUri ?? backPhotoUri : backPhotoUri ?? frontPhotoUri;
   const secondaryUri = swapped ? backPhotoUri : frontPhotoUri;

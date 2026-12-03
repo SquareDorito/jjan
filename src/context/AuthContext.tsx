@@ -38,6 +38,7 @@ interface AuthContextValue {
   enterDemoMode: () => void;
   refreshProfile: () => Promise<void>;
   updateAvatarUrl: (avatarUrl: string | null) => void;
+  updateUsernameLocal: (username: string, usernameUpdatedAt: string) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -79,6 +80,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
         if (cachedAvatar) {
           nextProfile.avatar_url = cachedAvatar;
+        }
+      }
+      if (!nextProfile.username_updated_at) {
+        const cachedUpdatedAt = await AsyncStorage.getItem(
+          `jjan_username_updated_at_${userId}`
+        ).catch(() => null);
+        if (cachedUpdatedAt) {
+          nextProfile.username_updated_at = cachedUpdatedAt;
         }
       }
       setProfile(nextProfile);
@@ -267,6 +276,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfile((prev) => (prev ? { ...prev, avatar_url: avatarUrl } : prev));
   };
 
+  const updateUsernameLocal = (username: string, usernameUpdatedAt: string) => {
+    setProfile((prev) =>
+      prev ? { ...prev, username, username_updated_at: usernameUpdatedAt } : prev
+    );
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -282,6 +297,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         enterDemoMode,
         refreshProfile,
         updateAvatarUrl,
+        updateUsernameLocal,
       }}
     >
       {children}

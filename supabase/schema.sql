@@ -10,10 +10,35 @@ create table if not exists public.profiles (
   display_name text not null,
   avatar_color text not null default '#F59E0B',
   avatar_url text,
+  username_updated_at timestamptz,
   expo_push_token text,
   created_at timestamptz not null default now(),
   constraint username_format check (username ~ '^[a-z0-9_]{2,24}$')
 );
+
+-- Enforce max 1 username switch per 24 hours on the server
+create or replace function public.enforce_username_change_cooldown()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.username := lower(trim(new.username));
+  if new.username is distinct from old.username then
+    if old.username_updated_at is not null
+       and (now() - old.username_updated_at) < interval '24 hours' then
+      raise exception 'Username can only be changed once every 24 hours.'
+        using errcode = 'P0001';
+    end if;
+    new.username_updated_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_profile_username_update on public.profiles;
+create trigger on_profile_username_update
+  before update on public.profiles
+  for each row execute procedure public.enforce_username_change_cooldown();
 
 alter table public.profiles enable row level security;
 
@@ -231,3 +256,43 @@ create policy "Users can delete their own checkin photos"
     bucket_id = 'checkin-photos'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+-- 6. STARRED FRIENDS (VIP push alerts)
+create table if not exists public.starred_friends (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  friend_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, friend_id),
+  constraint no_self_star check (user_id <> friend_id)
+);
+
+alter table public.starred_friends enable row level security;
+
+create policy "Users can view their own starred friends"
+  on public.starred_friends for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+create policy "Users can star friends"
+  on public.starred_friends for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+create policy "Users can unstar friends"
+  on public.starred_friends for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- 7. NOTIFICATION LOG (server-side 30-min crew window & starred throttle)
+create table if not exists public.notification_log (
+  id uuid primary key default gen_random_uuid(),
+  recipient_id uuid not null references public.profiles(id) on delete cascade,
+  kind text not null check (kind in ('crew_window', 'starred_friend')),
+  source_user_id uuid references public.profiles(id) on delete cascade,
+  sent_at timestamptz not null default now()
+);
+
+create index if not exists notification_log_lookup_idx
+  on public.notification_log (recipient_id, kind, sent_at desc);
+
+alter table public.notification_log enable row level security;
