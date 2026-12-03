@@ -1,6 +1,6 @@
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
-import { Check, RefreshCw, RotateCcw, X } from 'lucide-react-native';
+import { ArrowRight, Check, RefreshCw, RotateCcw, X } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -17,12 +17,20 @@ import { DualPhotoView } from '@/components/DualPhotoView';
 interface DualCameraModalProps {
   visible: boolean;
   onClose: () => void;
+  onCancel?: () => void;
   onCapture: (photos: { backUri: string | null; frontUri: string | null }) => void;
+  confirmLabel?: string;
 }
 
 type CaptureStage = 'ready' | 'capturing_first' | 'capturing_second' | 'preview';
 
-export function DualCameraModal({ visible, onClose, onCapture }: DualCameraModalProps) {
+export function DualCameraModal({
+  visible,
+  onClose,
+  onCancel,
+  onCapture,
+  confirmLabel = 'Pick Drink',
+}: DualCameraModalProps) {
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
 
@@ -112,23 +120,32 @@ export function DualCameraModal({ visible, onClose, onCapture }: DualCameraModal
       <SafeAreaView style={styles.root}>
         {/* Top bar */}
         <View style={styles.topBar}>
-          <Pressable onPress={onClose} style={styles.iconBtn} hitSlop={10}>
+          <Pressable onPress={onCancel ?? onClose} style={styles.iconBtn} hitSlop={10}>
             <X color="#FFFFFF" size={24} />
           </Pressable>
           <Text style={styles.title}>
-            {stage === 'preview' ? 'Preview' : 'Dual Photo'}
+            {stage === 'preview' ? 'Looking Good!' : 'Snap Your Jjan!'}
           </Text>
-          <View style={styles.iconBtn} />
+          {stage !== 'preview' ? (
+            <Pressable onPress={onClose} style={styles.skipBtn} hitSlop={10}>
+              <Text style={styles.skipBtnText}>Skip</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.iconBtn} />
+          )}
         </View>
 
         {!permission?.granted ? (
           <View style={styles.permissionBox}>
-            <Text style={styles.permissionTitle}>Camera access needed</Text>
+            <Text style={styles.permissionTitle}>Show us the pour!</Text>
             <Text style={styles.permissionDesc}>
-              jjan takes a quick back + front photo so friends see your drink and your face.
+              Jjan! snaps a quick back + front photo so friends see your drink and your face.
             </Text>
-            <Pressable style={styles.primaryBtn} onPress={requestPermission}>
+            <Pressable style={styles.permissionPrimaryBtn} onPress={requestPermission}>
               <Text style={styles.primaryBtnText}>Allow Camera</Text>
+            </Pressable>
+            <Pressable style={styles.permissionSkipBtn} onPress={onClose}>
+              <Text style={styles.permissionSkipText}>Skip photo for now</Text>
             </Pressable>
           </View>
         ) : stage === 'preview' ? (
@@ -141,8 +158,12 @@ export function DualCameraModal({ visible, onClose, onCapture }: DualCameraModal
                 <Text style={styles.secondaryBtnText}>Retake</Text>
               </Pressable>
               <Pressable style={styles.primaryBtn} onPress={handleConfirm}>
-                <Check color="#09090B" size={18} />
-                <Text style={styles.primaryBtnText}>Use Photo</Text>
+                <Text style={styles.primaryBtnText}>{confirmLabel}</Text>
+                {confirmLabel === 'Use Photo' ? (
+                  <Check color="#09090B" size={18} />
+                ) : (
+                  <ArrowRight color="#09090B" size={18} />
+                )}
               </Pressable>
             </View>
           </View>
@@ -164,7 +185,7 @@ export function DualCameraModal({ visible, onClose, onCapture }: DualCameraModal
 
             <Text style={styles.helperText}>
               {stage === 'ready'
-                ? 'Snaps back camera first, then flips for your selfie'
+                ? 'Snaps your drink first, then flips for your selfie'
                 : statusLabel}
             </Text>
 
@@ -209,10 +230,22 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   iconBtn: {
-    width: 40,
+    width: 44,
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  skipBtn: {
+    minWidth: 44,
+    height: 40,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  skipBtnText: {
+    color: '#A1A1AA',
+    fontSize: 15,
+    fontWeight: '600',
   },
   title: {
     color: '#FFFFFF',
@@ -236,6 +269,26 @@ const styles = StyleSheet.create({
     fontSize: 15,
     textAlign: 'center',
     lineHeight: 22,
+  },
+  permissionPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#F59E0B',
+    paddingVertical: 15,
+    paddingHorizontal: 28,
+    borderRadius: 14,
+    marginTop: 6,
+  },
+  permissionSkipBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  permissionSkipText: {
+    color: '#A1A1AA',
+    fontSize: 14,
+    fontWeight: '600',
   },
   cameraWrap: {
     flex: 1,

@@ -9,6 +9,7 @@ create table if not exists public.profiles (
   username text unique not null,
   display_name text not null,
   avatar_color text not null default '#F59E0B',
+  avatar_url text,
   expo_push_token text,
   created_at timestamptz not null default now(),
   constraint username_format check (username ~ '^[a-z0-9_]{2,24}$')

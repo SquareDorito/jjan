@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Compass, Home, PlusCircle, Users } from 'lucide-react-native';
+import { Home, PlusCircle, User, Users } from 'lucide-react-native';
 import React from 'react';
 import { Platform } from 'react-native';
 
@@ -29,29 +29,33 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Feed',
+          title: 'Jjan!',
+          tabBarLabel: 'Feed',
           tabBarIcon: ({ color, size }) => <Home color={color} size={size - 1} />,
         }}
       />
       <Tabs.Screen
         name="checkin"
         options={{
-          title: 'Check In',
+          title: 'Jjan!',
+          tabBarLabel: 'Check In',
           tabBarIcon: ({ color, size }) => <PlusCircle color={color} size={size} />,
-        }}
-      />
-      <Tabs.Screen
-        name="map"
-        options={{
-          title: 'Map',
-          tabBarIcon: ({ color, size }) => <Compass color={color} size={size - 1} />,
         }}
       />
       <Tabs.Screen
         name="friends"
         options={{
-          title: 'Friends',
+          title: 'Jjan!',
+          tabBarLabel: 'Friends',
           tabBarIcon: ({ color, size }) => <Users color={color} size={size - 1} />,
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'Jjan!',
+          tabBarLabel: 'Profile',
+          tabBarIcon: ({ color, size }) => <User color={color} size={size - 1} />,
         }}
       />
     </Tabs>

@@ -35,6 +35,7 @@ export interface Profile {
   username: string;
   display_name: string;
   avatar_color: string;
+  avatar_url?: string | null;
   expo_push_token?: string | null;
   created_at?: string;
 }

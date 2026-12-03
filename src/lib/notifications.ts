@@ -22,7 +22,7 @@ export async function registerForPushNotificationsAsync(userId: string): Promise
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('default', {
-        name: 'jjan Check-ins',
+        name: 'Jjan! Check-ins',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 200, 120, 200],
       });

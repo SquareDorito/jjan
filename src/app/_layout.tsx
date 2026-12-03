@@ -2,10 +2,11 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 
 import { AuthScreen } from '@/components/AuthScreen';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { SettingsProvider } from '@/context/SettingsContext';
 import { AppThemeProvider, useAppTheme } from '@/context/ThemeContext';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -13,6 +14,12 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function RootNavigator() {
   const { isDark, colors } = useAppTheme();
   const { session, demoMode, loading } = useAuth();
+
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.title = 'Jjan!';
+    }
+  }, []);
 
   useEffect(() => {
     if (!loading) {
@@ -72,9 +79,11 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <AppThemeProvider>
-      <AuthProvider>
-        <RootNavigator />
-      </AuthProvider>
+      <SettingsProvider>
+        <AuthProvider>
+          <RootNavigator />
+        </AuthProvider>
+      </SettingsProvider>
     </AppThemeProvider>
   );
 }

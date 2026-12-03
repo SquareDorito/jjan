@@ -40,7 +40,7 @@ export function DrinkPicker({ selectedDrink, onSelect }: DrinkPickerProps) {
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Search drinks (e.g. soju, ipa, highball, guinness...)"
+          placeholder="What's the move? (soju, ipa, highball...)"
           placeholderTextColor={colors.textMuted}
           style={[styles.searchInput, { color: colors.text }]}
           autoCorrect={false}
@@ -110,7 +110,7 @@ export function DrinkPicker({ selectedDrink, onSelect }: DrinkPickerProps) {
       {results.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-            No drinks match &ldquo;{query}&rdquo;
+            Never heard of &ldquo;{query}&rdquo; — try another pour!
           </Text>
         </View>
       ) : (

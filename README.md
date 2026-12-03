@@ -1,4 +1,4 @@
-# jjan (짠)
+# Jjan! (짠)
 
 A clean, minimal native iOS & Android social drink tracker built with **Expo (React Native + TypeScript)** and **Supabase**.
 

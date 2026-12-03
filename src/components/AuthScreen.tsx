@@ -117,9 +117,9 @@ export function AuthScreen() {
                 size={38}
               />
             </View>
-            <Text style={[styles.title, { color: colors.text }]}>jjan</Text>
+            <Text style={[styles.title, { color: colors.text }]}>Jjan!</Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-              Clean drink check-ins with your friends.
+              Who&apos;s drinking??
             </Text>
           </View>
 
@@ -288,7 +288,7 @@ export function AuthScreen() {
               ]}
             >
               <Text style={[styles.demoBtnText, { color: colors.text }]}>
-                Preview in Demo Mode
+                Peek inside (Demo Mode)
               </Text>
             </Pressable>
           </View>

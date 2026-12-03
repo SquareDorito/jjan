@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImageManipulator from 'expo-image-manipulator';
 
 import { DEMO_PROFILE } from '@/context/AuthContext';
@@ -150,6 +151,78 @@ export async function fetchFeedCheckins(demoMode: boolean): Promise<Checkin[]> {
 
   if (error) throw error;
   return (data ?? []) as Checkin[];
+}
+
+export async function fetchUserCheckins(
+  userId: string,
+  demoMode: boolean
+): Promise<Checkin[]> {
+  if (demoMode || !isSupabaseConfigured) {
+    return demoCheckins
+      .filter((c) => c.user_id === userId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  const { data, error } = await supabase
+    .from('checkins')
+    .select(
+      `
+      *,
+      profile:profiles(*),
+      reactions(*)
+    `
+    )
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (error) throw error;
+  return (data ?? []) as Checkin[];
+}
+
+export async function uploadProfileAvatar(
+  userId: string,
+  localUri: string,
+  demoMode: boolean
+): Promise<string> {
+  const manipulated = await ImageManipulator.manipulateAsync(
+    localUri,
+    [{ resize: { width: 400 } }],
+    { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG }
+  );
+
+  if (demoMode || !isSupabaseConfigured) {
+    DEMO_PROFILE.avatar_url = manipulated.uri;
+    demoCheckins = demoCheckins.map((c) =>
+      c.user_id === DEMO_PROFILE.id
+        ? { ...c, profile: { ...DEMO_PROFILE, avatar_url: manipulated.uri } }
+        : c
+    );
+    return manipulated.uri;
+  }
+
+  const response = await fetch(manipulated.uri);
+  const arrayBuffer = await response.arrayBuffer();
+  const path = `${userId}/avatar_${Date.now()}.jpg`;
+
+  const { error: uploadError } = await supabase.storage
+    .from('checkin-photos')
+    .upload(path, arrayBuffer, {
+      contentType: 'image/jpeg',
+      upsert: true,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const { data } = supabase.storage.from('checkin-photos').getPublicUrl(path);
+  const publicUrl = data.publicUrl;
+
+  await AsyncStorage.setItem(`jjan_avatar_url_${userId}`, publicUrl).catch(() => {});
+
+  // Best-effort DB save (works once `avatar_url` column exists on `public.profiles`)
+  await supabase.from('profiles').update({ avatar_url: publicUrl }).eq('id', userId);
+
+  return publicUrl;
 }
 
 export interface CreateCheckinInput {

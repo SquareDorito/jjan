@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
     const messages = tokens.map((to) => ({
       to,
       sound: 'default',
-      title: 'jjan! 🍻',
+      title: 'Jjan! 🍻',
       body: `${authorName} is having a ${checkin.drink_name}${locationSuffix}`,
       data: { checkinId: checkin.id },
     }));

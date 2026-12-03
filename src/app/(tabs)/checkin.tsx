@@ -1,8 +1,9 @@
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import * as Location from 'expo-location';
-import { useRouter } from 'expo-router';
-import { Camera, MapPin, X } from 'lucide-react-native';
-import React, { useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { Camera, Ghost, MapPin, X } from 'lucide-react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,12 +23,14 @@ import { DrinkPicker } from '@/components/DrinkPicker';
 import { DualCameraModal } from '@/components/DualCameraModal';
 import { DualPhotoView } from '@/components/DualPhotoView';
 import { useAuth } from '@/context/AuthContext';
+import { useSettings } from '@/context/SettingsContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { createCheckin } from '@/lib/api';
 import { DrinkItem } from '@/types/models';
 
 export default function CheckInScreen() {
   const { colors } = useAppTheme();
+  const { ghostMode, settingsLoaded, setGhostMode } = useSettings();
   const { profile, demoMode } = useAuth();
   const router = useRouter();
 
@@ -44,18 +47,54 @@ export default function CheckInScreen() {
 
   const [posting, setPosting] = useState(false);
 
-  const attachCurrentLocation = async () => {
+  const hasPhotos = Boolean(backPhotoUri || frontPhotoUri);
+  const hasPhotosRef = useRef(hasPhotos);
+  useEffect(() => {
+    hasPhotosRef.current = hasPhotos;
+  }, [hasPhotos]);
+
+  const ghostModeRef = useRef(ghostMode);
+  useEffect(() => {
+    ghostModeRef.current = ghostMode;
+  }, [ghostMode]);
+
+  const latitudeRef = useRef(latitude);
+  useEffect(() => {
+    latitudeRef.current = latitude;
+  }, [latitude]);
+
+  const locationLoadingRef = useRef(locationLoading);
+  useEffect(() => {
+    locationLoadingRef.current = locationLoading;
+  }, [locationLoading]);
+
+  const clearLocation = useCallback(() => {
+    setLatitude(null);
+    setLongitude(null);
+    setLocationName('');
+  }, []);
+
+  const attachCurrentLocation = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = opts?.silent ?? false;
+    if (ghostModeRef.current || locationLoadingRef.current) return;
+
     setLocationLoading(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Location permission', 'Enable location access to pin where you are.');
+        if (!silent) {
+          Alert.alert('Location permission', 'Enable location access to pin where you are.');
+        }
         return;
       }
 
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+
+      // If user enabled Ghost Mode while GPS was resolving, discard result
+      if (ghostModeRef.current) return;
+
       setLatitude(pos.coords.latitude);
       setLongitude(pos.coords.longitude);
 
@@ -63,6 +102,8 @@ export default function CheckInScreen() {
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
       });
+      if (ghostModeRef.current) return;
+
       const first = places[0];
       if (first) {
         const parts = [first.name || first.street, first.district || first.city].filter(Boolean);
@@ -70,23 +111,59 @@ export default function CheckInScreen() {
       } else {
         setLocationName('Pinned location');
       }
-      Haptics.selectionAsync().catch(() => {});
+      if (!silent) {
+        Haptics.selectionAsync().catch(() => {});
+      }
     } catch {
-      Alert.alert('Could not get location', 'Try again or type a place name manually.');
+      if (!silent) {
+        Alert.alert('Could not get location', 'Try again or type a place name manually.');
+      }
     } finally {
       setLocationLoading(false);
     }
-  };
+  }, []);
 
-  const clearLocation = () => {
-    setLatitude(null);
-    setLongitude(null);
-    setLocationName('');
+  // Automatically open the dual camera when entering Check In without photos yet
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasPhotosRef.current) {
+        setCameraOpen(true);
+      }
+    }, [])
+  );
+
+  // Automatically drop a location pin on focus unless Ghost Mode is enabled
+  useFocusEffect(
+    useCallback(() => {
+      if (!settingsLoaded) return;
+      if (ghostModeRef.current) {
+        clearLocation();
+      } else if (latitudeRef.current == null) {
+        attachCurrentLocation({ silent: true });
+      }
+    }, [settingsLoaded, attachCurrentLocation, clearLocation])
+  );
+
+  // If Ghost Mode is toggled ON, immediately wipe location; if toggled OFF, auto-drop pin
+  const prevGhostModeRef = useRef(ghostMode);
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    if (ghostMode) {
+      clearLocation();
+    } else if (prevGhostModeRef.current && latitudeRef.current == null) {
+      attachCurrentLocation({ silent: true });
+    }
+    prevGhostModeRef.current = ghostMode;
+  }, [ghostMode, settingsLoaded, attachCurrentLocation, clearLocation]);
+
+  const handleToggleGhostMode = () => {
+    Haptics.selectionAsync().catch(() => {});
+    setGhostMode(!ghostMode);
   };
 
   const handlePost = async () => {
     if (!selectedDrink || !profile) {
-      Alert.alert('Pick a drink', 'Select what you are drinking first.');
+      Alert.alert('Empty glass!', 'Pick what you are drinking first.');
       return;
     }
 
@@ -98,9 +175,9 @@ export default function CheckInScreen() {
         note,
         backPhotoUri,
         frontPhotoUri,
-        latitude,
-        longitude,
-        locationName: locationName.trim() || null,
+        latitude: ghostMode ? null : latitude,
+        longitude: ghostMode ? null : longitude,
+        locationName: ghostMode ? null : locationName.trim() || null,
         demoMode,
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -119,12 +196,10 @@ export default function CheckInScreen() {
     }
   };
 
-  const hasPhotos = Boolean(backPhotoUri || frontPhotoUri);
-
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>Check In</Text>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>New Jjan!</Text>
         <Pressable
           onPress={handlePost}
           disabled={!selectedDrink || posting}
@@ -144,7 +219,7 @@ export default function CheckInScreen() {
                 { color: selectedDrink ? colors.accentText : colors.textMuted },
               ]}
             >
-              Post jjan
+              Post Jjan!
             </Text>
           )}
         </Pressable>
@@ -158,6 +233,55 @@ export default function CheckInScreen() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
+          {/* Compact photo strip right after camera capture */}
+          {hasPhotos && (
+            <View
+              style={[
+                styles.photoStrip,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Pressable onPress={() => setCameraOpen(true)} style={styles.photoThumbWrap}>
+                <Image
+                  source={{ uri: backPhotoUri ?? frontPhotoUri ?? undefined }}
+                  style={styles.photoThumb}
+                  contentFit="cover"
+                />
+                {backPhotoUri && frontPhotoUri && (
+                  <Image
+                    source={{ uri: frontPhotoUri }}
+                    style={styles.photoThumbPip}
+                    contentFit="cover"
+                  />
+                )}
+              </Pressable>
+              <View style={styles.photoStripMeta}>
+                <Text style={[styles.photoStripTitle, { color: colors.text }]}>
+                  Dual photo snapped!
+                </Text>
+                <Text style={[styles.photoStripSub, { color: colors.textMuted }]}>
+                  Now pick what&apos;s in your glass
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setCameraOpen(true)}
+                style={[styles.stripActionBtn, { backgroundColor: colors.surfaceElevated }]}
+              >
+                <Camera size={14} color={colors.text} />
+                <Text style={[styles.stripActionText, { color: colors.text }]}>Retake</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setBackPhotoUri(null);
+                  setFrontPhotoUri(null);
+                }}
+                hitSlop={8}
+              >
+                <X size={18} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+          )}
+
           {/* Selected drink summary */}
           {selectedDrink && (
             <View
@@ -173,7 +297,7 @@ export default function CheckInScreen() {
                 size={28}
               />
               <Text style={[styles.selectedLabel, { color: colors.text }]}>
-                Drinking: {selectedDrink.name}
+                Sipping: {selectedDrink.name}
               </Text>
               <Pressable onPress={() => setSelectedDrink(null)} hitSlop={8}>
                 <X size={18} color={colors.textSecondary} />
@@ -181,44 +305,25 @@ export default function CheckInScreen() {
             </View>
           )}
 
-          {/* Section 1: Dual Photo + Location + Note */}
+          {/* Section 1: Drink Picker (immediately follows dual camera) */}
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-              MOMENT (OPTIONAL)
+              WHAT&apos;S IN YOUR GLASS?
+            </Text>
+            <DrinkPicker
+              selectedDrink={selectedDrink}
+              onSelect={(drink) => setSelectedDrink(drink)}
+            />
+          </View>
+
+          {/* Section 2: Location + Note + Photo Preview/Retake */}
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+              SET THE VIBE (OPTIONAL)
             </Text>
 
-            {hasPhotos ? (
-              <View style={styles.photoPreviewWrap}>
-                <DualPhotoView
-                  backPhotoUri={backPhotoUri}
-                  frontPhotoUri={frontPhotoUri}
-                />
-                <View style={styles.photoActionsRow}>
-                  <Pressable
-                    onPress={() => setCameraOpen(true)}
-                    style={[styles.smallBtn, { backgroundColor: colors.surfaceElevated }]}
-                  >
-                    <Camera size={15} color={colors.text} />
-                    <Text style={[styles.smallBtnText, { color: colors.text }]}>
-                      Retake Dual Photo
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      setBackPhotoUri(null);
-                      setFrontPhotoUri(null);
-                    }}
-                    style={[styles.smallBtn, { backgroundColor: colors.surfaceElevated }]}
-                  >
-                    <X size={15} color={colors.textSecondary} />
-                    <Text style={[styles.smallBtnText, { color: colors.textSecondary }]}>
-                      Remove
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.quickActionRow}>
+            <View style={styles.quickActionRow}>
+              {!hasPhotos && (
                 <Pressable
                   onPress={() => setCameraOpen(true)}
                   style={[
@@ -231,12 +336,14 @@ export default function CheckInScreen() {
                     Dual Photo
                   </Text>
                   <Text style={[styles.actionCardSub, { color: colors.textMuted }]}>
-                    Back + Selfie
+                    Drink + your face
                   </Text>
                 </Pressable>
+              )}
 
+              {!ghostMode && (
                 <Pressable
-                  onPress={attachCurrentLocation}
+                  onPress={() => attachCurrentLocation({ silent: false })}
                   disabled={locationLoading}
                   style={[
                     styles.actionCard,
@@ -252,20 +359,44 @@ export default function CheckInScreen() {
                     <MapPin size={20} color={colors.accent} />
                   )}
                   <Text style={[styles.actionCardTitle, { color: colors.text }]}>
-                    {latitude ? 'Pinned' : 'Pin Location'}
+                    {locationLoading ? 'Pinning...' : latitude ? 'Pinned!' : 'Drop a Pin'}
                   </Text>
                   <Text
                     numberOfLines={1}
                     style={[styles.actionCardSub, { color: colors.textMuted }]}
                   >
-                    {locationName || 'Tap to drop pin'}
+                    {locationLoading
+                      ? 'Finding your spot'
+                      : locationName || "Where's the party?"}
                   </Text>
                 </Pressable>
-              </View>
-            )}
+              )}
+
+              <Pressable
+                onPress={handleToggleGhostMode}
+                style={[
+                  styles.actionCard,
+                  {
+                    backgroundColor: ghostMode ? colors.accentSoft : colors.surface,
+                    borderColor: ghostMode ? colors.accent : colors.border,
+                  },
+                ]}
+              >
+                <Ghost size={20} color={ghostMode ? colors.accent : colors.textSecondary} />
+                <Text style={[styles.actionCardTitle, { color: colors.text }]}>
+                  {ghostMode ? 'Ghost Mode ON' : 'Ghost Mode'}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.actionCardSub, { color: colors.textMuted }]}
+                >
+                  {ghostMode ? 'Location hidden — tap to show' : 'Hide my location'}
+                </Text>
+              </Pressable>
+            </View>
 
             {/* Editable place name once pinned (or allow manual bar name) */}
-            {(latitude != null || locationName.length > 0) && (
+            {!ghostMode && (latitude != null || locationName.length > 0) && (
               <View
                 style={[
                   styles.inlineInputRow,
@@ -276,7 +407,7 @@ export default function CheckInScreen() {
                 <TextInput
                   value={locationName}
                   onChangeText={setLocationName}
-                  placeholder="Bar or neighborhood name"
+                  placeholder="Bar, rooftop, or couch..."
                   placeholderTextColor={colors.textMuted}
                   style={[styles.inlineInput, { color: colors.text }]}
                 />
@@ -289,7 +420,7 @@ export default function CheckInScreen() {
             <TextInput
               value={note}
               onChangeText={setNote}
-              placeholder="Add a quick note..."
+              placeholder="Spill the tea... (optional)"
               placeholderTextColor={colors.textMuted}
               maxLength={140}
               style={[
@@ -301,17 +432,15 @@ export default function CheckInScreen() {
                 },
               ]}
             />
-          </View>
 
-          {/* Section 2: Minimal Drink Picker */}
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-              WHAT ARE YOU DRINKING?
-            </Text>
-            <DrinkPicker
-              selectedDrink={selectedDrink}
-              onSelect={(drink) => setSelectedDrink(drink)}
-            />
+            {hasPhotos && (
+              <View style={styles.photoPreviewWrap}>
+                <DualPhotoView
+                  backPhotoUri={backPhotoUri}
+                  frontPhotoUri={frontPhotoUri}
+                />
+              </View>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -319,6 +448,11 @@ export default function CheckInScreen() {
       <DualCameraModal
         visible={cameraOpen}
         onClose={() => setCameraOpen(false)}
+        onCancel={() => {
+          setCameraOpen(false);
+          router.navigate('/(tabs)');
+        }}
+        confirmLabel={selectedDrink ? 'Use Photo' : 'Pick Drink'}
         onCapture={({ backUri, frontUri }) => {
           setBackPhotoUri(backUri);
           setFrontPhotoUri(frontUri);
@@ -360,6 +494,59 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 20,
     paddingBottom: 40,
+  },
+  photoStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  photoThumbWrap: {
+    width: 46,
+    height: 58,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#18181B',
+    position: 'relative',
+  },
+  photoThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  photoThumbPip: {
+    position: 'absolute',
+    top: 3,
+    left: 3,
+    width: 16,
+    height: 21,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#FFFFFF',
+  },
+  photoStripMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  photoStripTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  photoStripSub: {
+    fontSize: 12,
+  },
+  stripActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 9,
+  },
+  stripActionText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   selectedBanner: {
     flexDirection: 'row',
@@ -404,22 +591,6 @@ const styles = StyleSheet.create({
   },
   photoPreviewWrap: {
     gap: 10,
-  },
-  photoActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  smallBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-  },
-  smallBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
   },
   inlineInputRow: {
     flexDirection: 'row',

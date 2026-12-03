@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Session } from '@supabase/supabase-js';
 import * as AuthSession from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
@@ -36,6 +37,7 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   enterDemoMode: () => void;
   refreshProfile: () => Promise<void>;
+  updateAvatarUrl: (avatarUrl: string | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -70,7 +72,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .eq('id', userId)
       .single();
     if (data) {
-      setProfile(data as Profile);
+      const nextProfile = data as Profile;
+      if (!nextProfile.avatar_url) {
+        const cachedAvatar = await AsyncStorage.getItem(`jjan_avatar_url_${userId}`).catch(
+          () => null
+        );
+        if (cachedAvatar) {
+          nextProfile.avatar_url = cachedAvatar;
+        }
+      }
+      setProfile(nextProfile);
       registerForPushNotificationsAsync(userId);
     }
   };
@@ -174,10 +185,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { error: error?.message ?? null };
       }
 
-      const redirectTo = AuthSession.makeRedirectUri({
+      const rawRedirect = AuthSession.makeRedirectUri({
         scheme: 'jjan',
         path: 'auth/callback',
       });
+      // Supabase rejects private LAN IPs (e.g. exp://192.168.x.x:8081/...) and falls back to Site URL.
+      // Rewriting LAN hosts to loopback 127.0.0.1 lets Supabase accept the redirect while Expo Go's
+      // ASWebAuthenticationSession still intercepts the exp:// scheme in-memory.
+      const redirectTo = rawRedirect.replace(
+        /^exp:\/\/(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)[0-9.]+/,
+        'exp://127.0.0.1'
+      );
+      console.log('[Jjan! Auth] redirectTo:', redirectTo);
 
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider,
@@ -244,6 +263,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateAvatarUrl = (avatarUrl: string | null) => {
+    setProfile((prev) => (prev ? { ...prev, avatar_url: avatarUrl } : prev));
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -258,6 +281,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOut,
         enterDemoMode,
         refreshProfile,
+        updateAvatarUrl,
       }}
     >
       {children}

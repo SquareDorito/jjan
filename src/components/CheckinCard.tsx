@@ -5,6 +5,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DrinkIcon } from '@/components/DrinkIcon';
 import { DualPhotoView } from '@/components/DualPhotoView';
+import { UserAvatar } from '@/components/UserAvatar';
 import { getDrinkById } from '@/constants/drinks';
 import { useAppTheme } from '@/context/ThemeContext';
 import { formatRelativeTime } from '@/lib/time';
@@ -28,9 +29,6 @@ export function CheckinCard({
   const { colors } = useAppTheme();
   const drink = getDrinkById(checkin.drink_id);
   const author = checkin.profile;
-  const initials = (author?.display_name ?? author?.username ?? '?')
-    .slice(0, 2)
-    .toUpperCase();
 
   const reactions = checkin.reactions ?? [];
   const cheersCount = reactions.filter((r) => r.emoji === '🍻').length;
@@ -59,14 +57,7 @@ export function CheckinCard({
       {/* Header: Avatar + Author + Time + Drink Badge */}
       <View style={styles.header}>
         <View style={styles.authorRow}>
-          <View
-            style={[
-              styles.avatar,
-              { backgroundColor: author?.avatar_color ?? colors.accent },
-            ]}
-          >
-            <Text style={styles.avatarText}>{initials}</Text>
-          </View>
+          <UserAvatar profile={author} size={36} fallbackColor={colors.accent} />
           <View style={styles.authorMeta}>
             <Text style={[styles.authorName, { color: colors.text }]}>
               {author?.display_name ?? 'Friend'}
@@ -149,7 +140,7 @@ export function CheckinCard({
                 { color: hasCheered ? colors.accent : colors.textSecondary },
               ]}
             >
-              {cheersCount > 0 ? cheersCount : 'jjan'}
+              {cheersCount > 0 ? cheersCount : 'Jjan!'}
             </Text>
           </Pressable>
 
