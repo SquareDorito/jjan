@@ -1,8 +1,9 @@
+import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -11,6 +12,11 @@ import { InviteCodeGate } from '@/components/InviteCodeGate';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { SettingsProvider } from '@/context/SettingsContext';
 import { AppThemeProvider, useAppTheme } from '@/context/ThemeContext';
+import {
+  clearPendingInviteCode,
+  extractInviteCodeFromUrl,
+  savePendingInviteCode,
+} from '@/lib/invites';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -18,10 +24,32 @@ function RootNavigator() {
   const { isDark, colors } = useAppTheme();
   const { session, profile, demoMode, loading } = useAuth();
   const router = useRouter();
+  const linkingUrl = Linking.useLinkingURL();
+  const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
+  const lastHandledInviteUrlRef = useRef<string | null>(null);
   const needsInviteCode = Boolean(
     session && !demoMode && profile && profile.invite_verified === false
   );
   const canNavigateToApp = !loading && Boolean(session || demoMode) && !needsInviteCode;
+
+  // Capture invite codes from jjan://invite/JJAN-XXXX (or ?invite=...) deep links
+  useEffect(() => {
+    if (!linkingUrl) return;
+    const code = extractInviteCodeFromUrl(linkingUrl);
+    if (!code) return;
+
+    if (canNavigateToApp) {
+      if (lastHandledInviteUrlRef.current === linkingUrl) return;
+      lastHandledInviteUrlRef.current = linkingUrl;
+      setPendingInviteCode(null);
+      clearPendingInviteCode();
+      router.push({ pathname: '/(tabs)/friends', params: { inviteCode: code } });
+      return;
+    }
+
+    setPendingInviteCode(code);
+    savePendingInviteCode(code);
+  }, [linkingUrl, canNavigateToApp, router]);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
@@ -119,7 +147,10 @@ function RootNavigator() {
       ) : !session && !demoMode ? (
         <AuthScreen />
       ) : needsInviteCode ? (
-        <InviteCodeGate />
+        <InviteCodeGate
+          initialCode={pendingInviteCode}
+          onRedeemed={() => setPendingInviteCode(null)}
+        />
       ) : (
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />

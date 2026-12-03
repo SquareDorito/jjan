@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Check,
+  MessageCircle,
   Plus,
   Search,
   Share2,
@@ -11,14 +12,13 @@ import {
   UserPlus,
   X,
 } from 'lucide-react-native';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Platform,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -43,12 +43,20 @@ import {
   toggleStarredFriend,
 } from '@/lib/api';
 import { confirmAction } from '@/lib/confirm';
+import {
+  normalizeInviteCode,
+  sendInviteViaText,
+  shareInviteCode,
+} from '@/lib/invites';
 import { Friendship, InviteCode, Profile } from '@/types/models';
 
 export default function FriendsScreen() {
   const { colors } = useAppTheme();
   const { profile, demoMode } = useAuth();
   const router = useRouter();
+  const { inviteCode: incomingInviteCode } = useLocalSearchParams<{
+    inviteCode?: string;
+  }>();
 
   const [friendships, setFriendships] = useState<Friendship[]>([]);
   const [starredIds, setStarredIds] = useState<Set<string>>(new Set());
@@ -64,6 +72,13 @@ export default function FriendsScreen() {
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Profile[]>([]);
   const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (typeof incomingInviteCode === 'string' && incomingInviteCode.trim()) {
+      setRedeemDraft(normalizeInviteCode(incomingInviteCode));
+      setRedeemFeedback(null);
+    }
+  }, [incomingInviteCode]);
 
   const loadFriends = useCallback(async () => {
     if (!profile) return;
@@ -98,18 +113,22 @@ export default function FriendsScreen() {
     }
   };
 
+  const handleTextInvite = async (invite: InviteCode) => {
+    Haptics.selectionAsync().catch(() => {});
+    const outcome = await sendInviteViaText(invite.code, profile?.username);
+    if (outcome === 'copied') {
+      setCopiedCode(invite.code);
+      setTimeout(() => setCopiedCode((prev) => (prev === invite.code ? null : prev)), 2000);
+    }
+  };
+
   const handleShareInvite = async (invite: InviteCode) => {
     Haptics.selectionAsync().catch(() => {});
-    const message = `Join me on Jjan! 🍻 Use my invite code ${invite.code} to unlock the app and auto-add me (@${profile?.username ?? 'friend'})!`;
-    if (Platform.OS === 'web') {
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(message).catch(() => {});
-        setCopiedCode(invite.code);
-        setTimeout(() => setCopiedCode((prev) => (prev === invite.code ? null : prev)), 2000);
-      }
-      return;
+    const outcome = await shareInviteCode(invite.code, profile?.username);
+    if (outcome === 'copied') {
+      setCopiedCode(invite.code);
+      setTimeout(() => setCopiedCode((prev) => (prev === invite.code ? null : prev)), 2000);
     }
-    await Share.share({ message }).catch(() => {});
   };
 
   const handleDeleteInvite = (code: string) => {
@@ -333,19 +352,41 @@ export default function FriendsScreen() {
                         </Text>
                       </View>
                       {!exhausted && (
-                        <Pressable
-                          onPress={() => handleShareInvite(inv)}
-                          style={[styles.shareCodeBtn, { backgroundColor: colors.accentSoft }]}
-                        >
-                          {isCopied ? (
-                            <Check size={13} color={colors.accent} />
-                          ) : (
-                            <Share2 size={13} color={colors.accent} />
-                          )}
-                          <Text style={[styles.shareCodeText, { color: colors.accent }]}>
-                            {isCopied ? 'Copied' : 'Share'}
-                          </Text>
-                        </Pressable>
+                        Platform.OS === 'web' ? (
+                          <Pressable
+                            onPress={() => handleShareInvite(inv)}
+                            style={[styles.shareCodeBtn, { backgroundColor: colors.accentSoft }]}
+                          >
+                            {isCopied ? (
+                              <Check size={13} color={colors.accent} />
+                            ) : (
+                              <Share2 size={13} color={colors.accent} />
+                            )}
+                            <Text style={[styles.shareCodeText, { color: colors.accent }]}>
+                              {isCopied ? 'Copied' : 'Copy'}
+                            </Text>
+                          </Pressable>
+                        ) : (
+                          <>
+                            <Pressable
+                              onPress={() => handleTextInvite(inv)}
+                              style={[styles.shareCodeBtn, { backgroundColor: colors.accent }]}
+                            >
+                              <MessageCircle size={13} color={colors.accentText} />
+                              <Text style={[styles.shareCodeText, { color: colors.accentText }]}>
+                                Text
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => handleShareInvite(inv)}
+                              accessibilityLabel="Share invite code"
+                              hitSlop={6}
+                              style={[styles.shareIconBtn, { backgroundColor: colors.accentSoft }]}
+                            >
+                              <Share2 size={13} color={colors.accent} />
+                            </Pressable>
+                          </>
+                        )
                       )}
                       <Pressable
                         onPress={() => handleDeleteInvite(inv.code)}
@@ -822,6 +863,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
+  },
+  shareIconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   shareCodeText: {
     fontSize: 12,

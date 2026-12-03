@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { LogOut, Ticket } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -16,25 +16,78 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
-import { redeemInviteCode } from '@/lib/api';
+import { redeemInviteCode, updateUsername } from '@/lib/api';
+import {
+  clearPendingInviteCode,
+  getPendingInviteCode,
+  normalizeInviteCode,
+} from '@/lib/invites';
 
-export function InviteCodeGate() {
+interface InviteCodeGateProps {
+  initialCode?: string | null;
+  onRedeemed?: () => void;
+}
+
+export function InviteCodeGate({ initialCode, onRedeemed }: InviteCodeGateProps) {
   const { colors } = useAppTheme();
-  const { profile, demoMode, signOut, markInviteVerifiedLocal, refreshProfile } = useAuth();
+  const {
+    profile,
+    demoMode,
+    signOut,
+    markInviteVerifiedLocal,
+    updateUsernameLocal,
+    refreshProfile,
+  } = useAuth();
 
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => (initialCode ? normalizeInviteCode(initialCode) : ''));
+  const [username, setUsername] = useState(profile?.username ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (profile?.username && !username) {
+      setUsername(profile.username);
+    }
+  }, [profile?.username, username]);
+
+  useEffect(() => {
+    if (initialCode) {
+      setCode(normalizeInviteCode(initialCode));
+      return;
+    }
+    getPendingInviteCode().then((saved) => {
+      if (saved) {
+        setCode((prev) => prev || normalizeInviteCode(saved));
+      }
+    });
+  }, [initialCode]);
+
   const handleRedeem = async () => {
-    const cleaned = code.trim().toUpperCase();
+    const cleaned = normalizeInviteCode(code);
     if (!cleaned || submitting) return;
     setError(null);
     setSubmitting(true);
     try {
+      // Update username first if the user customized their Google-generated handle
+      if (profile) {
+        const nextHandle = username.trim().toLowerCase().replace(/^@+/, '');
+        if (nextHandle && nextHandle !== profile.username.toLowerCase()) {
+          const updated = await updateUsername(
+            profile.id,
+            profile.username,
+            nextHandle,
+            profile.username_updated_at,
+            demoMode
+          );
+          updateUsernameLocal(updated.username, updated.username_updated_at);
+        }
+      }
+
       await redeemInviteCode(cleaned, demoMode);
+      await clearPendingInviteCode();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       markInviteVerifiedLocal();
+      onRedeemed?.();
       await refreshProfile();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid invite code.');
@@ -71,29 +124,65 @@ export function InviteCodeGate() {
               auto-add them to your crew.
             </Text>
 
-            <TextInput
-              value={code}
-              onChangeText={(text) => {
-                setCode(text.toUpperCase().replace(/[^A-Z0-9-]/g, ''));
-                if (error) setError(null);
-              }}
-              placeholder="JJAN-XXXX"
-              placeholderTextColor={colors.textMuted}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={16}
-              returnKeyType="done"
-              onSubmitEditing={handleRedeem}
-              editable={!submitting}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: error ? colors.danger : colors.border,
-                  color: colors.text,
-                },
-              ]}
-            />
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+                YOUR @USERNAME
+              </Text>
+              <View
+                style={[
+                  styles.handleWrap,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.atSign, { color: colors.textMuted }]}>@</Text>
+                <TextInput
+                  value={username}
+                  onChangeText={(text) => {
+                    setUsername(text.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+                    if (error) setError(null);
+                  }}
+                  placeholder="your_handle"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  maxLength={24}
+                  editable={!submitting}
+                  style={[styles.handleInput, { color: colors.text }]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+                INVITE CODE
+              </Text>
+              <TextInput
+                value={code}
+                onChangeText={(text) => {
+                  setCode(normalizeInviteCode(text));
+                  if (error) setError(null);
+                }}
+                placeholder="JJAN-XXXX"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={16}
+                returnKeyType="done"
+                onSubmitEditing={handleRedeem}
+                editable={!submitting}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: error ? colors.danger : colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+            </View>
 
             {error && <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>}
 
@@ -119,9 +208,9 @@ export function InviteCodeGate() {
           </View>
 
           <View style={styles.footerRow}>
-            {profile?.username && (
+            {profile?.display_name && (
               <Text style={[styles.signedInText, { color: colors.textMuted }]}>
-                Signed in as @{profile.username}
+                Signed in as {profile.display_name}
               </Text>
             )}
             <Pressable onPress={signOut} style={styles.signOutBtn} hitSlop={8}>
@@ -173,6 +262,36 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: 'center',
   },
+  fieldGroup: {
+    width: '100%',
+    gap: 6,
+  },
+  fieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    paddingLeft: 2,
+  },
+  handleWrap: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 2,
+  },
+  atSign: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  handleInput: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '600',
+    paddingVertical: 0,
+  },
   input: {
     width: '100%',
     borderWidth: 1,
@@ -183,7 +302,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 2,
     textAlign: 'center',
-    marginTop: 4,
   },
   errorText: {
     fontSize: 13,
