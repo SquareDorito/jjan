@@ -44,6 +44,7 @@ import {
   fetchUserCheckins,
   formatCooldownRemaining,
   getUsernameCooldownRemainingMs,
+  toggleCommentLike,
   toggleReaction,
   updateUsername,
   uploadProfileAvatar,
@@ -173,6 +174,39 @@ export default function ProfileScreen() {
   const handleToggleReaction = async (checkinId: string, emoji: string) => {
     if (!profile) return;
     await toggleReaction(checkinId, profile.id, emoji, demoMode);
+    loadPosts();
+  };
+
+  const handleToggleCommentLike = async (checkinId: string, commentId: string) => {
+    if (!profile) return;
+    setPosts((prev) =>
+      prev.map((c) => {
+        if (c.id !== checkinId) return c;
+        return {
+          ...c,
+          comments: (c.comments ?? []).map((cm) => {
+            if (cm.id !== commentId || cm.user_id === profile.id) return cm;
+            const likes = cm.likes ?? [];
+            const existing = likes.find((l) => l.user_id === profile.id);
+            return {
+              ...cm,
+              likes: existing
+                ? likes.filter((l) => l.id !== existing.id)
+                : [
+                    ...likes,
+                    {
+                      id: `optimistic-${Date.now()}`,
+                      comment_id: commentId,
+                      user_id: profile.id,
+                      created_at: new Date().toISOString(),
+                    },
+                  ],
+            };
+          }),
+        };
+      })
+    );
+    await toggleCommentLike(checkinId, commentId, profile.id, demoMode);
     loadPosts();
   };
 
@@ -517,6 +551,7 @@ export default function ProfileScreen() {
                   onPressLocation={(c) => setSelectedPin(c)}
                   onPressPost={handleOpenPost}
                   onToggleReaction={handleToggleReaction}
+                  onToggleCommentLike={handleToggleCommentLike}
                   onDelete={handleDelete}
                 />
               ))}

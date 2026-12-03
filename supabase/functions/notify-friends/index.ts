@@ -17,11 +17,13 @@
 //    Notify the addressee that someone sent them a friend request.
 // E) Friend accepted ({ type: 'friend_accepted', friendshipId }):
 //    Notify the original requester that their friend request was accepted.
+// F) Comment like ({ type: 'comment_like', checkinId, commentId }):
+//    Notify the comment author when someone hearts their comment.
 
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 interface NotifyPayload {
-  type?: 'checkin' | 'comment' | 'reaction' | 'friend_request' | 'friend_accepted';
+  type?: 'checkin' | 'comment' | 'comment_like' | 'reaction' | 'friend_request' | 'friend_accepted';
   checkinId?: string;
   commentId?: string;
   emoji?: string;
@@ -283,6 +285,75 @@ async function handleFriendAcceptedNotify(
   return Response.json({ sent: 1, kind: 'friend_accepted', expo });
 }
 
+async function handleCommentLikeNotify(
+  admin: SupabaseClient,
+  callerId: string,
+  commentId: string
+): Promise<Response> {
+  // Verify the caller actually liked this comment
+  const { data: likeRow, error: likeErr } = await admin
+    .from('comment_likes')
+    .select('id, comment_id, user_id')
+    .eq('comment_id', commentId)
+    .eq('user_id', callerId)
+    .maybeSingle();
+
+  if (likeErr || !likeRow) {
+    return new Response('Comment like not found', { status: 404 });
+  }
+
+  const { data: comment, error: commentErr } = await admin
+    .from('comments')
+    .select('id, checkin_id, user_id, body')
+    .eq('id', commentId)
+    .single();
+
+  if (commentErr || !comment) {
+    return new Response('Comment not found', { status: 404 });
+  }
+
+  // Never notify yourself
+  if (comment.user_id === callerId) {
+    return Response.json({ sent: 0 });
+  }
+
+  const [{ data: liker }, { data: author }] = await Promise.all([
+    admin
+      .from('profiles')
+      .select('display_name, username')
+      .eq('id', callerId)
+      .single(),
+    admin
+      .from('profiles')
+      .select('id, expo_push_token')
+      .eq('id', comment.user_id)
+      .single(),
+  ]);
+
+  if (!author || !isValidExpoToken(author.expo_push_token)) {
+    return Response.json({ sent: 0 });
+  }
+
+  const likerName = liker?.display_name ?? liker?.username ?? 'A friend';
+  const preview = truncatePreview(comment.body ?? '');
+
+  const expo = await sendExpoPushMessages([
+    {
+      to: author.expo_push_token,
+      sound: 'default',
+      title: `❤️ ${likerName} liked your comment`,
+      body: `"${preview}"`,
+      data: {
+        checkinId: comment.checkin_id,
+        commentId: comment.id,
+        kind: 'comment_like',
+      },
+    },
+  ]);
+
+  return Response.json({ sent: 1, kind: 'comment_like', expo });
+}
+
 async function handleCommentNotify(
   admin: SupabaseClient,
   callerId: string,
@@ -291,7 +362,7 @@ async function handleCommentNotify(
   // Verify the caller actually authored this comment
   const { data: comment, error: commentErr } = await admin
     .from('comments')
-    .select('id, checkin_id, user_id, body, profiles(display_name, username)')
+    .select('id, checkin_id, user_id, body, profile:profiles!comments_user_id_fkey(display_name, username)')
     .eq('id', commentId)
     .eq('user_id', callerId)
     .single();
@@ -365,7 +436,7 @@ async function handleCommentNotify(
     return Response.json({ sent: 0 });
   }
 
-  const commenterProfile = comment.profiles as {
+  const commenterProfile = comment.profile as {
     display_name?: string;
     username?: string;
   } | null;
@@ -671,6 +742,13 @@ Deno.serve(async (req) => {
         return new Response('Missing friendshipId', { status: 400 });
       }
       return await handleFriendAcceptedNotify(admin, user.id, payload.friendshipId);
+    }
+
+    if (payload.type === 'comment_like') {
+      if (!payload.commentId) {
+        return new Response('Missing commentId', { status: 400 });
+      }
+      return await handleCommentLikeNotify(admin, user.id, payload.commentId);
     }
 
     if (payload.type === 'comment' || payload.commentId) {

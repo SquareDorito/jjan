@@ -1,4 +1,4 @@
-import { DrinkCategoryId, DrinkItem } from '@/types/models';
+import { DrinkCategoryId, DrinkIconKey, DrinkItem } from '@/types/models';
 
 export interface DrinkCategoryMeta {
   id: DrinkCategoryId;
@@ -14,6 +14,55 @@ export const DRINK_CATEGORIES: DrinkCategoryMeta[] = [
   { id: 'spirits', label: 'Spirits & Shots' },
   { id: 'non_alcoholic', label: 'Zero Proof' },
 ];
+
+const CATEGORY_VISUALS: Record<
+  DrinkCategoryId,
+  { icon: DrinkIconKey; liquidColor: string; label: string }
+> = {
+  beer: { icon: 'pint', liquidColor: '#F5B041', label: 'Beer' },
+  soju_sake: { icon: 'soju', liquidColor: '#A9DFBF', label: 'Soju & Sake' },
+  cocktails: { icon: 'highball', liquidColor: '#F8C471', label: 'Cocktails' },
+  wine: { icon: 'wine', liquidColor: '#C0392B', label: 'Wine' },
+  seltzer_cider: { icon: 'can', liquidColor: '#AED6F1', label: 'Seltzer & Cider' },
+  spirits: { icon: 'rocks', liquidColor: '#AF601A', label: 'Spirits & Shots' },
+  non_alcoholic: { icon: 'highball', liquidColor: '#AED6F1', label: 'Zero Proof' },
+  other: { icon: 'cup', liquidColor: '#F5B041', label: 'Custom' },
+};
+
+export function getDrinkCategoryLabel(category: DrinkCategoryId | string): string {
+  if (category in CATEGORY_VISUALS) {
+    return CATEGORY_VISUALS[category as DrinkCategoryId].label;
+  }
+  return DRINK_CATEGORIES.find((c) => c.id === category)?.label ?? category;
+}
+
+function slugifyDrinkName(name: string): string {
+  const normalized = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+  return normalized || 'drink';
+}
+
+export function createCustomDrink(
+  rawName: string,
+  category: DrinkCategoryId | 'all' = 'other'
+): DrinkItem {
+  const name = rawName.trim().slice(0, 40);
+  const resolvedCategory: DrinkCategoryId = category === 'all' ? 'other' : category;
+  const visual = CATEGORY_VISUALS[resolvedCategory] ?? CATEGORY_VISUALS.other;
+  const slug = slugifyDrinkName(name);
+
+  return {
+    id: `custom:${resolvedCategory}:${slug}`,
+    name,
+    category: resolvedCategory,
+    icon: visual.icon,
+    liquidColor: visual.liquidColor,
+    keywords: [],
+  };
+}
 
 export const DRINKS_CATALOG: DrinkItem[] = [
   // Beer
@@ -67,16 +116,37 @@ export const DRINKS_CATALOG: DrinkItem[] = [
 ];
 
 export function getDrinkById(id: string): DrinkItem {
-  return (
-    DRINKS_CATALOG.find((d) => d.id === id) ?? {
+  const catalogMatch = DRINKS_CATALOG.find((d) => d.id === id);
+  if (catalogMatch) return catalogMatch;
+
+  if (id.startsWith('custom:')) {
+    const parts = id.split(':');
+    const maybeCategory = parts[1];
+    const resolvedCategory: DrinkCategoryId =
+      maybeCategory && maybeCategory in CATEGORY_VISUALS
+        ? (maybeCategory as DrinkCategoryId)
+        : 'other';
+    const visual = CATEGORY_VISUALS[resolvedCategory];
+    const fallbackName = parts.slice(2).join(':').replace(/-/g, ' ') || 'Custom Drink';
+
+    return {
       id,
-      name: id,
-      category: 'beer',
-      icon: 'pint',
-      liquidColor: '#F5B041',
+      name: fallbackName,
+      category: resolvedCategory,
+      icon: visual.icon,
+      liquidColor: visual.liquidColor,
       keywords: [],
-    }
-  );
+    };
+  }
+
+  return {
+    id,
+    name: id,
+    category: 'other',
+    icon: CATEGORY_VISUALS.other.icon,
+    liquidColor: CATEGORY_VISUALS.other.liquidColor,
+    keywords: [],
+  };
 }
 
 export function searchDrinks(query: string, category: DrinkCategoryId | 'all'): DrinkItem[] {

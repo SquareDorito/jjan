@@ -6,9 +6,5 @@ export interface QuickReactionDef {
 export const PRIMARY_CHEERS_EMOJI = '🍻';
 
 export const QUICK_REACTIONS: QuickReactionDef[] = [
-  { emoji: '🍻', label: 'Jjan!' },
-  { emoji: '🔥', label: 'Fire' },
-  { emoji: '🥂', label: 'Cheers' },
-  { emoji: '💀', label: 'Dead' },
-  { emoji: '🏃', label: 'On my way' },
+  { emoji: PRIMARY_CHEERS_EMOJI, label: 'Jjan!' },
 ];

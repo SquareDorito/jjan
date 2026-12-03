@@ -13,7 +13,7 @@ import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 
 import { DrinkIcon } from '@/components/DrinkIcon';
-import { DRINK_CATEGORIES, getDrinkById } from '@/constants/drinks';
+import { getDrinkById, getDrinkCategoryLabel } from '@/constants/drinks';
 import { useAppTheme } from '@/context/ThemeContext';
 import { Checkin } from '@/types/models';
 
@@ -117,7 +117,7 @@ export function MonthlyRecapCard({ posts, username }: MonthlyRecapCardProps) {
       .slice(0, 3)
       .map(([catId, count]) => ({
         id: catId,
-        label: DRINK_CATEGORIES.find((c) => c.id === catId)?.label ?? catId,
+        label: getDrinkCategoryLabel(catId),
         count,
       }));
 

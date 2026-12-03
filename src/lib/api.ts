@@ -50,7 +50,7 @@ let demoCheckins: Checkin[] = [
         id: 'demo-r-2',
         checkin_id: 'demo-c-1',
         user_id: 'demo-sam',
-        emoji: '🔥',
+        emoji: '🍻',
         created_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
         profile: DEMO_FRIENDS[2],
       },
@@ -70,6 +70,14 @@ let demoCheckins: Checkin[] = [
         body: 'Save me a seat by the grill!!',
         created_at: new Date(Date.now() - 16 * 60 * 1000).toISOString(),
         profile: DEMO_FRIENDS[1],
+        likes: [
+          {
+            id: 'demo-cl-1',
+            comment_id: 'demo-cm-1',
+            user_id: 'demo-minji',
+            created_at: new Date(Date.now() - 14 * 60 * 1000).toISOString(),
+          },
+        ],
       },
       {
         id: 'demo-cm-2',
@@ -108,7 +116,7 @@ let demoCheckins: Checkin[] = [
         id: 'demo-r-3',
         checkin_id: 'demo-c-2',
         user_id: 'demo-minji',
-        emoji: '🥂',
+        emoji: '🍻',
         created_at: new Date(Date.now() - 80 * 60 * 1000).toISOString(),
         profile: DEMO_FRIENDS[0],
       },
@@ -214,6 +222,23 @@ let demoStarredFriendIds = new Set<string>([DEMO_FRIENDS[0].id]);
 // ---------------------------------------------------------------------------
 // Photo Compression & Upload
 // ---------------------------------------------------------------------------
+function extractStoragePath(
+  publicUrl: string | null | undefined,
+  bucket: string
+): string | null {
+  if (!publicUrl) return null;
+  const marker = `/storage/v1/object/public/${bucket}/`;
+  const idx = publicUrl.indexOf(marker);
+  if (idx === -1) return null;
+  const raw = publicUrl.slice(idx + marker.length).split('?')[0];
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 async function uploadCheckinPhoto(
   userId: string,
   localUri: string,
@@ -249,7 +274,15 @@ const CHECKIN_RICH_SELECT = `
   profile:profiles!checkins_user_id_fkey(*),
   reactions(*, profile:profiles(*)),
   tags:checkin_tags(checkin_id, tagged_user_id, created_at, profile:profiles(*)),
-  comments(*, profile:profiles(*))
+  comments(*, profile:profiles!comments_user_id_fkey(*), likes:comment_likes(*))
+`;
+
+const CHECKIN_NO_COMMENT_LIKES_SELECT = `
+  *,
+  profile:profiles!checkins_user_id_fkey(*),
+  reactions(*, profile:profiles(*)),
+  tags:checkin_tags(checkin_id, tagged_user_id, created_at, profile:profiles(*)),
+  comments(*, profile:profiles!comments_user_id_fkey(*))
 `;
 
 const CHECKIN_FALLBACK_SELECT = `
@@ -269,9 +302,14 @@ function isMissingRelationError(err: { code?: string; message?: string } | null)
 }
 
 function normalizeCheckin(raw: Checkin): Checkin {
-  const sortedComments = [...(raw.comments ?? [])].sort(
-    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-  );
+  const sortedComments = [...(raw.comments ?? [])]
+    .map((cm) => ({
+      ...cm,
+      likes: cm.likes ?? [],
+    }))
+    .sort(
+      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
   return {
     ...raw,
     reactions: raw.reactions ?? [],
@@ -295,6 +333,16 @@ export async function fetchFeedCheckins(demoMode: boolean): Promise<Checkin[]> {
     .select(CHECKIN_RICH_SELECT)
     .order('created_at', { ascending: false })
     .limit(60);
+
+  if (isMissingRelationError(error)) {
+    const mid = await supabase
+      .from('checkins')
+      .select(CHECKIN_NO_COMMENT_LIKES_SELECT)
+      .order('created_at', { ascending: false })
+      .limit(60);
+    data = mid.data as typeof data;
+    error = mid.error;
+  }
 
   if (isMissingRelationError(error)) {
     const fallback = await supabase
@@ -329,6 +377,17 @@ export async function fetchUserCheckins(
     .limit(200);
 
   if (isMissingRelationError(error)) {
+    const mid = await supabase
+      .from('checkins')
+      .select(CHECKIN_NO_COMMENT_LIKES_SELECT)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(200);
+    data = mid.data as typeof data;
+    error = mid.error;
+  }
+
+  if (isMissingRelationError(error)) {
     const fallback = await supabase
       .from('checkins')
       .select(CHECKIN_FALLBACK_SELECT)
@@ -357,6 +416,16 @@ export async function fetchCheckinById(
     .select(CHECKIN_RICH_SELECT)
     .eq('id', checkinId)
     .maybeSingle();
+
+  if (isMissingRelationError(error)) {
+    const mid = await supabase
+      .from('checkins')
+      .select(CHECKIN_NO_COMMENT_LIKES_SELECT)
+      .eq('id', checkinId)
+      .maybeSingle();
+    data = mid.data as typeof data;
+    error = mid.error;
+  }
 
   if (isMissingRelationError(error)) {
     const fallback = await supabase
@@ -393,6 +462,12 @@ export async function uploadProfileAvatar(
     return manipulated.uri;
   }
 
+  const { data: existingProfile } = await supabase
+    .from('profiles')
+    .select('avatar_url')
+    .eq('id', userId)
+    .maybeSingle();
+
   const response = await fetch(manipulated.uri);
   const arrayBuffer = await response.arrayBuffer();
   const path = `${userId}/avatar_${Date.now()}.jpg`;
@@ -413,6 +488,15 @@ export async function uploadProfileAvatar(
 
   // Best-effort DB save (works once `avatar_url` column exists on `public.profiles`)
   await supabase.from('profiles').update({ avatar_url: publicUrl }).eq('id', userId);
+
+  // Clean up previous avatar file from storage so old uploads don't pile up
+  const oldAvatarPath = extractStoragePath(existingProfile?.avatar_url, 'checkin-photos');
+  if (oldAvatarPath && oldAvatarPath !== path) {
+    await supabase.storage
+      .from('checkin-photos')
+      .remove([oldAvatarPath])
+      .catch(() => {});
+  }
 
   return publicUrl;
 }
@@ -669,8 +753,28 @@ export async function deleteCheckin(checkinId: string, demoMode: boolean): Promi
     demoCheckins = demoCheckins.filter((c) => c.id !== checkinId);
     return;
   }
+
+  // Grab photo URLs before removing the row so we can delete the files from Storage too
+  const { data: existing } = await supabase
+    .from('checkins')
+    .select('back_photo_url, front_photo_url')
+    .eq('id', checkinId)
+    .maybeSingle();
+
   const { error } = await supabase.from('checkins').delete().eq('id', checkinId);
   if (error) throw error;
+
+  const photoPaths = [
+    extractStoragePath(existing?.back_photo_url, 'checkin-photos'),
+    extractStoragePath(existing?.front_photo_url, 'checkin-photos'),
+  ].filter((p): p is string => Boolean(p));
+
+  if (photoPaths.length > 0) {
+    await supabase.storage
+      .from('checkin-photos')
+      .remove(photoPaths)
+      .catch(() => {});
+  }
 }
 
 export async function toggleReaction(
@@ -682,6 +786,8 @@ export async function toggleReaction(
   if (demoMode || !isSupabaseConfigured) {
     demoCheckins = demoCheckins.map((c) => {
       if (c.id !== checkinId) return c;
+      // Cannot react to your own post
+      if (c.user_id === userId) return c;
       const existing = (c.reactions ?? []).find(
         (r) => r.user_id === userId && r.emoji === emoji
       );
@@ -706,6 +812,17 @@ export async function toggleReaction(
         ],
       };
     });
+    return;
+  }
+
+  // Guard: never allow reacting to your own check-in
+  const { data: post } = await supabase
+    .from('checkins')
+    .select('user_id')
+    .eq('id', checkinId)
+    .maybeSingle();
+
+  if (!post || post.user_id === userId) {
     return;
   }
 
@@ -765,6 +882,7 @@ export async function addComment(
       body,
       created_at: new Date().toISOString(),
       profile: authorProfile ?? DEMO_PROFILE,
+      likes: [],
     };
     demoCheckins = demoCheckins.map((c) =>
       c.id === checkinId ? { ...c, comments: [...(c.comments ?? []), newComment] } : c
@@ -779,7 +897,7 @@ export async function addComment(
       user_id: userId,
       body,
     })
-    .select('*, profile:profiles(*)')
+    .select('*, profile:profiles!comments_user_id_fkey(*)')
     .single();
 
   if (error) {
@@ -794,7 +912,91 @@ export async function addComment(
     .invoke('notify-friends', { body: { type: 'comment', commentId: data.id } })
     .catch(() => {});
 
-  return data as unknown as Comment;
+  return { ...(data as unknown as Comment), likes: [] };
+}
+
+export async function toggleCommentLike(
+  checkinId: string,
+  commentId: string,
+  userId: string,
+  demoMode: boolean
+): Promise<boolean> {
+  if (demoMode || !isSupabaseConfigured) {
+    let nowLiked = false;
+    demoCheckins = demoCheckins.map((c) => {
+      if (c.id !== checkinId) return c;
+      return {
+        ...c,
+        comments: (c.comments ?? []).map((cm) => {
+          if (cm.id !== commentId) return cm;
+          // Cannot like your own comment
+          if (cm.user_id === userId) return cm;
+          const existing = (cm.likes ?? []).find((l) => l.user_id === userId);
+          if (existing) {
+            nowLiked = false;
+            return {
+              ...cm,
+              likes: (cm.likes ?? []).filter((l) => l.id !== existing.id),
+            };
+          }
+          nowLiked = true;
+          return {
+            ...cm,
+            likes: [
+              ...(cm.likes ?? []),
+              {
+                id: `demo-cl-${Date.now()}`,
+                comment_id: commentId,
+                user_id: userId,
+                created_at: new Date().toISOString(),
+              },
+            ],
+          };
+        }),
+      };
+    });
+    return nowLiked;
+  }
+
+  // Guard: never allow liking your own comment
+  const { data: commentRow } = await supabase
+    .from('comments')
+    .select('user_id')
+    .eq('id', commentId)
+    .maybeSingle();
+
+  if (!commentRow || commentRow.user_id === userId) {
+    return false;
+  }
+
+  const { data: existing } = await supabase
+    .from('comment_likes')
+    .select('id')
+    .eq('comment_id', commentId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (existing) {
+    await supabase.from('comment_likes').delete().eq('id', existing.id);
+    return false;
+  }
+
+  const { error } = await supabase.from('comment_likes').insert({
+    comment_id: commentId,
+    user_id: userId,
+  });
+
+  if (!error) {
+    // Fire-and-forget push notification to the comment author
+    supabase.functions
+      .invoke('notify-friends', {
+        body: { type: 'comment_like', checkinId, commentId },
+      })
+      .catch(() => {});
+    return true;
+  }
+
+  return false;
 }
 
 export async function deleteComment(

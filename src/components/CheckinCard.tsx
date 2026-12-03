@@ -4,18 +4,17 @@ import {
   ChevronRight,
   MapPin,
   MessageCircle,
-  SmilePlus,
   Trash2,
   Users,
 } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DrinkIcon } from '@/components/DrinkIcon';
 import { DualPhotoView } from '@/components/DualPhotoView';
 import { UserAvatar } from '@/components/UserAvatar';
 import { getDrinkById } from '@/constants/drinks';
-import { PRIMARY_CHEERS_EMOJI, QUICK_REACTIONS } from '@/constants/reactions';
+import { PRIMARY_CHEERS_EMOJI } from '@/constants/reactions';
 import { useAppTheme } from '@/context/ThemeContext';
 import { confirmAction } from '@/lib/confirm';
 import { formatRelativeTime } from '@/lib/time';
@@ -28,6 +27,7 @@ interface CheckinCardProps {
   onPressPost?: (checkin: Checkin) => void;
   onPressUser?: (userId: string) => void;
   onToggleReaction: (checkinId: string, emoji: string) => void;
+  onToggleCommentLike?: (checkinId: string, commentId: string) => void;
   onDelete?: (checkinId: string) => void;
 }
 
@@ -38,11 +38,11 @@ export function CheckinCard({
   onPressPost,
   onPressUser,
   onToggleReaction,
+  onToggleCommentLike,
   onDelete,
 }: CheckinCardProps) {
   const { colors } = useAppTheme();
   const router = useRouter();
-  const [pickerOpen, setPickerOpen] = useState(false);
 
   const drink = getDrinkById(checkin.drink_id);
   const author = checkin.profile;
@@ -56,21 +56,9 @@ export function CheckinCard({
   const hasCoords = checkin.latitude != null && checkin.longitude != null;
   const isWeb = Platform.OS === 'web';
 
-  const getReactionStats = (emoji: string) => {
-    const matching = reactions.filter((r) => r.emoji === emoji);
-    return {
-      count: matching.length,
-      reacted: matching.some((r) => r.user_id === currentUserId),
-    };
-  };
-
-  const visibleReactions = QUICK_REACTIONS.filter((def) => {
-    if (def.emoji === PRIMARY_CHEERS_EMOJI) return true;
-    if (pickerOpen) return true;
-    return getReactionStats(def.emoji).count > 0;
-  });
-
-  const hasHiddenReactions = visibleReactions.length < QUICK_REACTIONS.length;
+  const cheersReactions = reactions.filter((r) => r.emoji === PRIMARY_CHEERS_EMOJI);
+  const cheersCount = cheersReactions.length;
+  const hasCheered = cheersReactions.some((r) => r.user_id === currentUserId);
 
   const confirmDelete = () => {
     if (!onDelete) return;
@@ -83,8 +71,15 @@ export function CheckinCard({
   };
 
   const handleReact = (emoji: string) => {
+    if (isOwn) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     onToggleReaction(checkin.id, emoji);
+  };
+
+  const handleLikeComment = (commentId: string) => {
+    if (!onToggleCommentLike) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onToggleCommentLike(checkin.id, commentId);
   };
 
   const handleOpenPost = () => {
@@ -155,51 +150,55 @@ export function CheckinCard({
         </Pressable>
       ) : null}
 
-      {/* Quick Reactions + Comment / Delete Actions */}
+      {/* Cheers Reaction + Comment / Delete Actions */}
       <View style={styles.actionsBar}>
         <View style={styles.reactionsRow}>
-          {visibleReactions.map((def) => {
-            const { count, reacted } = getReactionStats(def.emoji);
-            return (
-              <Pressable
-                key={def.emoji}
-                onPress={() => handleReact(def.emoji)}
-                accessibilityLabel={def.label}
-                style={({ pressed }) => [
-                  styles.reactionChip,
-                  {
-                    backgroundColor: reacted ? colors.accentSoft : colors.surfaceElevated,
-                    borderColor: reacted ? colors.accent : 'transparent',
-                  },
-                  pressed && { transform: [{ scale: 0.94 }] },
-                ]}
-              >
-                <Text style={styles.reactionEmoji}>{def.emoji}</Text>
-                {count > 0 && (
-                  <Text
-                    style={[
-                      styles.reactionCount,
-                      { color: reacted ? colors.accent : colors.textSecondary },
-                    ]}
-                  >
-                    {count}
-                  </Text>
-                )}
-              </Pressable>
-            );
-          })}
-
-          {hasHiddenReactions && (
+          {isOwn ? (
             <Pressable
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setPickerOpen(true);
-              }}
-              hitSlop={6}
-              accessibilityLabel="More quick reactions"
-              style={[styles.moreReactionsBtn, { backgroundColor: colors.surfaceElevated }]}
+              disabled={cheersCount === 0 || !onPressPost}
+              onPress={handleOpenPost}
+              accessibilityLabel={`Cheers received: ${cheersCount}`}
+              style={({ pressed }) => [
+                styles.reactionChip,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: 'transparent',
+                  opacity: cheersCount === 0 ? 0.45 : 1,
+                },
+                pressed && cheersCount > 0 && { opacity: 0.75 },
+              ]}
             >
-              <SmilePlus size={15} color={colors.textSecondary} />
+              <Text style={styles.reactionEmoji}>{PRIMARY_CHEERS_EMOJI}</Text>
+              {cheersCount > 0 && (
+                <Text style={[styles.reactionCount, { color: colors.textSecondary }]}>
+                  {cheersCount}
+                </Text>
+              )}
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => handleReact(PRIMARY_CHEERS_EMOJI)}
+              accessibilityLabel="Jjan! cheers"
+              style={({ pressed }) => [
+                styles.reactionChip,
+                {
+                  backgroundColor: hasCheered ? colors.accentSoft : colors.surfaceElevated,
+                  borderColor: hasCheered ? colors.accent : 'transparent',
+                },
+                pressed && { transform: [{ scale: 0.94 }] },
+              ]}
+            >
+              <Text style={styles.reactionEmoji}>{PRIMARY_CHEERS_EMOJI}</Text>
+              {cheersCount > 0 && (
+                <Text
+                  style={[
+                    styles.reactionCount,
+                    { color: hasCheered ? colors.accent : colors.textSecondary },
+                  ]}
+                >
+                  {cheersCount}
+                </Text>
+              )}
             </Pressable>
           )}
         </View>
@@ -257,6 +256,52 @@ export function CheckinCard({
                 <Text style={[styles.previewCommentTime, { color: colors.textMuted }]}>
                   {formatRelativeTime(latestComment.created_at)}
                 </Text>
+                {(() => {
+                  const cmLikes = latestComment.likes ?? [];
+                  const isOwnCm = latestComment.user_id === currentUserId;
+                  const likedByMe = cmLikes.some((l) => l.user_id === currentUserId);
+                  if (isOwnCm) {
+                    return cmLikes.length > 0 ? (
+                      <View style={styles.previewHeartStatic}>
+                        <Text style={styles.previewHeartEmoji}>❤️</Text>
+                        <Text style={[styles.previewHeartCount, { color: colors.textMuted }]}>
+                          {cmLikes.length}
+                        </Text>
+                      </View>
+                    ) : null;
+                  }
+                  if (!onToggleCommentLike) return null;
+                  return (
+                    <Pressable
+                      onPress={() => handleLikeComment(latestComment.id)}
+                      hitSlop={8}
+                      accessibilityLabel={likedByMe ? 'Unlike comment' : 'Like comment'}
+                      style={({ pressed }) => [
+                        styles.previewHeartBtn,
+                        pressed && { transform: [{ scale: 0.9 }] },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.previewHeartEmoji,
+                          !likedByMe && { opacity: 0.6 },
+                        ]}
+                      >
+                        {likedByMe ? '❤️' : '🤍'}
+                      </Text>
+                      {cmLikes.length > 0 && (
+                        <Text
+                          style={[
+                            styles.previewHeartCount,
+                            { color: likedByMe ? colors.accent : colors.textMuted },
+                          ]}
+                        >
+                          {cmLikes.length}
+                        </Text>
+                      )}
+                    </Pressable>
+                  );
+                })()}
               </View>
 
               {extraCommentCount > 0 ? (
@@ -469,13 +514,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  moreReactionsBtn: {
-    width: 32,
-    height: 30,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   commentPreviewBox: {
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 10,
@@ -497,6 +535,26 @@ const styles = StyleSheet.create({
   previewCommentTime: {
     fontSize: 11,
     marginTop: 2,
+  },
+  previewHeartBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 3,
+    paddingVertical: 1,
+  },
+  previewHeartStatic: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 2,
+  },
+  previewHeartEmoji: {
+    fontSize: 12,
+  },
+  previewHeartCount: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   viewMoreRow: {
     flexDirection: 'row',

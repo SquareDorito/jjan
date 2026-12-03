@@ -5,7 +5,8 @@ export type DrinkCategoryId =
   | 'wine'
   | 'seltzer_cider'
   | 'spirits'
-  | 'non_alcoholic';
+  | 'non_alcoholic'
+  | 'other';
 
 export type DrinkIconKey =
   | 'pint'
@@ -58,6 +59,13 @@ export interface CheckinTag {
   profile?: Profile;
 }
 
+export interface CommentLike {
+  id: string;
+  comment_id: string;
+  user_id: string;
+  created_at: string;
+}
+
 export interface Comment {
   id: string;
   checkin_id: string;
@@ -65,6 +73,7 @@ export interface Comment {
   body: string;
   created_at: string;
   profile?: Profile;
+  likes?: CommentLike[];
 }
 
 export interface InviteCode {

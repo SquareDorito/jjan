@@ -22,7 +22,12 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { getDrinkById } from '@/constants/drinks';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
-import { deleteCheckin, fetchFeedCheckins, toggleReaction } from '@/lib/api';
+import {
+  deleteCheckin,
+  fetchFeedCheckins,
+  toggleCommentLike,
+  toggleReaction,
+} from '@/lib/api';
 import { Checkin } from '@/types/models';
 
 type FeedViewMode = 'scroll' | 'map';
@@ -73,6 +78,39 @@ export default function FeedScreen() {
   const handleToggleReaction = async (checkinId: string, emoji: string) => {
     if (!profile) return;
     await toggleReaction(checkinId, profile.id, emoji, demoMode);
+    loadFeed();
+  };
+
+  const handleToggleCommentLike = async (checkinId: string, commentId: string) => {
+    if (!profile) return;
+    setCheckins((prev) =>
+      prev.map((c) => {
+        if (c.id !== checkinId) return c;
+        return {
+          ...c,
+          comments: (c.comments ?? []).map((cm) => {
+            if (cm.id !== commentId || cm.user_id === profile.id) return cm;
+            const likes = cm.likes ?? [];
+            const existing = likes.find((l) => l.user_id === profile.id);
+            return {
+              ...cm,
+              likes: existing
+                ? likes.filter((l) => l.id !== existing.id)
+                : [
+                    ...likes,
+                    {
+                      id: `optimistic-${Date.now()}`,
+                      comment_id: commentId,
+                      user_id: profile.id,
+                      created_at: new Date().toISOString(),
+                    },
+                  ],
+            };
+          }),
+        };
+      })
+    );
+    await toggleCommentLike(checkinId, commentId, profile.id, demoMode);
     loadFeed();
   };
 
@@ -220,6 +258,7 @@ export default function FeedScreen() {
               onPressLocation={(c) => setSelectedPinModal(c)}
               onPressPost={handleOpenPost}
               onToggleReaction={handleToggleReaction}
+              onToggleCommentLike={handleToggleCommentLike}
               onDelete={handleDelete}
             />
           )}

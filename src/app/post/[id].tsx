@@ -32,8 +32,8 @@ import { DrinkIcon } from '@/components/DrinkIcon';
 import { DualPhotoView } from '@/components/DualPhotoView';
 import { NativeMap } from '@/components/NativeMap';
 import { UserAvatar } from '@/components/UserAvatar';
-import { DRINK_CATEGORIES, getDrinkById } from '@/constants/drinks';
-import { QUICK_REACTIONS } from '@/constants/reactions';
+import { getDrinkById, getDrinkCategoryLabel } from '@/constants/drinks';
+import { PRIMARY_CHEERS_EMOJI } from '@/constants/reactions';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import {
@@ -41,6 +41,7 @@ import {
   deleteCheckin,
   deleteComment,
   fetchCheckinById,
+  toggleCommentLike,
   toggleReaction,
 } from '@/lib/api';
 import { confirmAction } from '@/lib/confirm';
@@ -93,9 +94,42 @@ export default function PostDetailScreen() {
   }, [loadPost]);
 
   const handleToggleReaction = async (emoji: string) => {
-    if (!checkin || !profile) return;
+    if (!checkin || !profile || checkin.user_id === profile.id) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     await toggleReaction(checkin.id, profile.id, emoji, demoMode);
+    loadPost();
+  };
+
+  const handleToggleCommentLike = async (comment: Comment) => {
+    if (!checkin || !profile || comment.user_id === profile.id) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    // Optimistic update
+    setCheckin((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        comments: (prev.comments ?? []).map((cm) => {
+          if (cm.id !== comment.id) return cm;
+          const likes = cm.likes ?? [];
+          const existing = likes.find((l) => l.user_id === profile.id);
+          return {
+            ...cm,
+            likes: existing
+              ? likes.filter((l) => l.id !== existing.id)
+              : [
+                  ...likes,
+                  {
+                    id: `optimistic-${Date.now()}`,
+                    comment_id: comment.id,
+                    user_id: profile.id,
+                    created_at: new Date().toISOString(),
+                  },
+                ],
+          };
+        }),
+      };
+    });
+    await toggleCommentLike(checkin.id, comment.id, profile.id, demoMode);
     loadPost();
   };
 
@@ -170,10 +204,7 @@ export default function PostDetailScreen() {
   const drink = checkin ? getDrinkById(checkin.drink_id) : null;
   const categoryLabel = useMemo(() => {
     if (!checkin) return '';
-    return (
-      DRINK_CATEGORIES.find((c) => c.id === checkin.drink_category)?.label ??
-      checkin.drink_category
-    );
+    return getDrinkCategoryLabel(checkin.drink_category);
   }, [checkin]);
 
   const reactions = checkin?.reactions ?? [];
@@ -270,54 +301,67 @@ export default function PostDetailScreen() {
               <Text style={[styles.note, { color: colors.text }]}>{checkin.note}</Text>
             ) : null}
 
-            {/* 2. Reactions Picker + Who Reacted */}
+            {/* 2. Cheers Reaction + Who Reacted */}
             <View
               style={[
                 styles.sectionCard,
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
             >
-              <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
-                REACTIONS ({reactions.length})
-              </Text>
-              <View style={styles.reactionGrid}>
-                {QUICK_REACTIONS.map((def) => {
-                  const matching = reactions.filter((r) => r.emoji === def.emoji);
-                  const reacted = matching.some((r) => r.user_id === profile?.id);
-                  return (
-                    <Pressable
-                      key={def.emoji}
-                      onPress={() => handleToggleReaction(def.emoji)}
-                      accessibilityLabel={def.label}
-                      style={({ pressed }) => [
-                        styles.reactionChip,
-                        {
-                          backgroundColor: reacted
-                            ? colors.accentSoft
-                            : colors.surfaceElevated,
-                          borderColor: reacted ? colors.accent : 'transparent',
-                        },
-                        pressed && { transform: [{ scale: 0.94 }] },
-                      ]}
-                    >
-                      <Text style={styles.reactionEmoji}>{def.emoji}</Text>
-                      {matching.length > 0 && (
-                        <Text
-                          style={[
-                            styles.reactionCount,
-                            { color: reacted ? colors.accent : colors.textSecondary },
-                          ]}
-                        >
-                          {matching.length}
-                        </Text>
-                      )}
-                    </Pressable>
-                  );
-                })}
+              <View style={styles.sectionLabelRow}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                  CHEERS ({reactions.length})
+                </Text>
               </View>
 
+              {!isOwn ? (
+                <View style={styles.reactionGrid}>
+                  {(() => {
+                    const matching = reactions.filter((r) => r.emoji === PRIMARY_CHEERS_EMOJI);
+                    const reacted = matching.some((r) => r.user_id === profile?.id);
+                    return (
+                      <Pressable
+                        onPress={() => handleToggleReaction(PRIMARY_CHEERS_EMOJI)}
+                        accessibilityLabel="Jjan! cheers"
+                        style={({ pressed }) => [
+                          styles.reactionChip,
+                          {
+                            backgroundColor: reacted
+                              ? colors.accentSoft
+                              : colors.surfaceElevated,
+                            borderColor: reacted ? colors.accent : 'transparent',
+                          },
+                          pressed && { transform: [{ scale: 0.94 }] },
+                        ]}
+                      >
+                        <Text style={styles.reactionEmoji}>{PRIMARY_CHEERS_EMOJI}</Text>
+                        {matching.length > 0 && (
+                          <Text
+                            style={[
+                              styles.reactionCount,
+                              { color: reacted ? colors.accent : colors.textSecondary },
+                            ]}
+                          >
+                            {matching.length}
+                          </Text>
+                        )}
+                      </Pressable>
+                    );
+                  })()}
+                </View>
+              ) : reactions.length === 0 ? (
+                <Text style={[styles.noCommentsText, { color: colors.textMuted }]}>
+                  No cheers yet — waiting on the crew 🍻
+                </Text>
+              ) : null}
+
               {reactions.length > 0 && (
-                <View style={[styles.whoReactedList, { borderTopColor: colors.border }]}>
+                <View
+                  style={[
+                    styles.whoReactedList,
+                    !isOwn && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10 },
+                  ]}
+                >
                   {reactions.map((r) => {
                     const reactorProfile =
                       r.profile ??
@@ -387,6 +431,11 @@ export default function PostDetailScreen() {
                     const canDelete =
                       Boolean(profile) &&
                       (cm.user_id === profile?.id || checkin.user_id === profile?.id);
+                    const cmLikes = cm.likes ?? [];
+                    const isOwnComment = Boolean(profile && cm.user_id === profile.id);
+                    const hasLikedComment = Boolean(
+                      profile && cmLikes.some((l) => l.user_id === profile.id)
+                    );
                     return (
                       <View
                         key={cm.id}
@@ -419,15 +468,64 @@ export default function PostDetailScreen() {
                             {cm.body}
                           </Text>
                         </View>
-                        {canDelete && (
-                          <Pressable
-                            onPress={() => handleDeleteComment(cm)}
-                            hitSlop={8}
-                            style={styles.commentDeleteBtn}
-                          >
-                            <Trash2 size={14} color={colors.textMuted} />
-                          </Pressable>
-                        )}
+                        <View style={styles.commentActions}>
+                          {isOwnComment ? (
+                            cmLikes.length > 0 ? (
+                              <View style={styles.commentHeartStatic}>
+                                <Text style={styles.commentHeartEmoji}>❤️</Text>
+                                <Text
+                                  style={[styles.commentHeartCount, { color: colors.textMuted }]}
+                                >
+                                  {cmLikes.length}
+                                </Text>
+                              </View>
+                            ) : null
+                          ) : (
+                            <Pressable
+                              onPress={() => handleToggleCommentLike(cm)}
+                              hitSlop={8}
+                              accessibilityLabel={
+                                hasLikedComment ? 'Unlike comment' : 'Like comment'
+                              }
+                              style={({ pressed }) => [
+                                styles.commentHeartBtn,
+                                pressed && { transform: [{ scale: 0.9 }] },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.commentHeartEmoji,
+                                  !hasLikedComment && { opacity: 0.6 },
+                                ]}
+                              >
+                                {hasLikedComment ? '❤️' : '🤍'}
+                              </Text>
+                              {cmLikes.length > 0 && (
+                                <Text
+                                  style={[
+                                    styles.commentHeartCount,
+                                    {
+                                      color: hasLikedComment
+                                        ? colors.accent
+                                        : colors.textSecondary,
+                                    },
+                                  ]}
+                                >
+                                  {cmLikes.length}
+                                </Text>
+                              )}
+                            </Pressable>
+                          )}
+                          {canDelete && (
+                            <Pressable
+                              onPress={() => handleDeleteComment(cm)}
+                              hitSlop={8}
+                              style={styles.commentDeleteBtn}
+                            >
+                              <Trash2 size={14} color={colors.textMuted} />
+                            </Pressable>
+                          )}
+                        </View>
                       </View>
                     );
                   })}
@@ -833,8 +931,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   whoReactedList: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 10,
     gap: 8,
   },
   whoReactedRow: {
@@ -887,6 +983,33 @@ const styles = StyleSheet.create({
   commentBody: {
     fontSize: 14,
     lineHeight: 20,
+  },
+  commentActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  commentHeartBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 3,
+  },
+  commentHeartStatic: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 4,
+    paddingVertical: 3,
+  },
+  commentHeartEmoji: {
+    fontSize: 13,
+  },
+  commentHeartCount: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   commentDeleteBtn: {
     padding: 4,

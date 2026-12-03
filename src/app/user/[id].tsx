@@ -38,6 +38,7 @@ import {
   fetchUserCheckins,
   removeFriendship,
   sendFriendRequest,
+  toggleCommentLike,
   toggleReaction,
   toggleStarredFriend,
 } from '@/lib/api';
@@ -172,6 +173,39 @@ export default function UserProfileScreen() {
   const handleToggleReaction = async (checkinId: string, emoji: string) => {
     if (!currentUser) return;
     await toggleReaction(checkinId, currentUser.id, emoji, demoMode);
+    loadData();
+  };
+
+  const handleToggleCommentLike = async (checkinId: string, commentId: string) => {
+    if (!currentUser) return;
+    setCheckins((prev) =>
+      prev.map((c) => {
+        if (c.id !== checkinId) return c;
+        return {
+          ...c,
+          comments: (c.comments ?? []).map((cm) => {
+            if (cm.id !== commentId || cm.user_id === currentUser.id) return cm;
+            const likes = cm.likes ?? [];
+            const existing = likes.find((l) => l.user_id === currentUser.id);
+            return {
+              ...cm,
+              likes: existing
+                ? likes.filter((l) => l.id !== existing.id)
+                : [
+                    ...likes,
+                    {
+                      id: `optimistic-${Date.now()}`,
+                      comment_id: commentId,
+                      user_id: currentUser.id,
+                      created_at: new Date().toISOString(),
+                    },
+                  ],
+            };
+          }),
+        };
+      })
+    );
+    await toggleCommentLike(checkinId, commentId, currentUser.id, demoMode);
     loadData();
   };
 
@@ -478,6 +512,7 @@ export default function UserProfileScreen() {
                         if (uid !== targetUserId) router.push(`/user/${uid}`);
                       }}
                       onToggleReaction={handleToggleReaction}
+                      onToggleCommentLike={handleToggleCommentLike}
                       onDelete={isSelf ? handleDeletePost : undefined}
                     />
                   ))}
