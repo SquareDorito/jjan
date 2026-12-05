@@ -153,7 +153,6 @@ export default function FeedScreen() {
   }, [mapCheckins]);
 
   const selectedMapDrink = selectedMapPin ? getDrinkById(selectedMapPin.drink_id) : null;
-  const isWeb = Platform.OS === 'web';
 
   return (
     <SafeAreaView
@@ -220,15 +219,13 @@ export default function FeedScreen() {
             </Pressable>
           </View>
 
-          {!isWeb && (
-            <Pressable
-              onPress={() => router.push('/(tabs)/checkin')}
-              style={[styles.newBtn, { backgroundColor: colors.accent }]}
-            >
-              <Plus size={16} color={colors.accentText} strokeWidth={2.5} />
-              <Text style={[styles.newBtnText, { color: colors.accentText }]}>Pour</Text>
-            </Pressable>
-          )}
+          <Pressable
+            onPress={() => router.push('/(tabs)/checkin')}
+            style={[styles.newBtn, { backgroundColor: colors.accent }]}
+          >
+            <Plus size={16} color={colors.accentText} strokeWidth={2.5} />
+            <Text style={[styles.newBtnText, { color: colors.accentText }]}>Pour</Text>
+          </Pressable>
         </View>
       </View>
 

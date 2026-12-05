@@ -44,7 +44,6 @@ export default function TabsLayout() {
         options={{
           title: 'Jjan!',
           tabBarLabel: 'Check In',
-          href: isWeb ? null : undefined,
           tabBarIcon: ({ color, size }) => <PlusCircle color={color} size={size} />,
         }}
       />

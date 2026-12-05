@@ -7,7 +7,6 @@ import {
   MapPin,
   MessageCircle,
   Send,
-  Smartphone,
   Trash2,
   Users,
 } from 'lucide-react-native';
@@ -70,7 +69,6 @@ export default function PostDetailScreen() {
   const [commentText, setCommentText] = useState('');
   const [sendingComment, setSendingComment] = useState(false);
 
-  const isWeb = Platform.OS === 'web';
   const checkinId = Array.isArray(id) ? id[0] : id;
 
   const loadPost = useCallback(async () => {
@@ -414,9 +412,7 @@ export default function PostDetailScreen() {
 
               {comments.length === 0 ? (
                 <Text style={[styles.noCommentsText, { color: colors.textMuted }]}>
-                  {isWeb
-                    ? 'No comments yet.'
-                    : 'No comments yet — be the first to hype up this pour!'}
+                  No comments yet — be the first to hype up this pour!
                 </Text>
               ) : (
                 <View style={styles.commentsList}>
@@ -661,67 +657,53 @@ export default function PostDetailScreen() {
             )}
           </ScrollView>
 
-          {/* Bottom Composer (Mobile) or View-Only Banner (Web) */}
-          {isWeb ? (
-            <View
+          {/* Bottom Comment Composer */}
+          <View
+            style={[
+              styles.composerBar,
+              { backgroundColor: colors.surface, borderTopColor: colors.border },
+            ]}
+          >
+            <TextInput
+              value={commentText}
+              onChangeText={setCommentText}
+              placeholder="Drop a comment..."
+              placeholderTextColor={colors.textMuted}
+              maxLength={280}
+              returnKeyType="send"
+              onSubmitEditing={handleSendComment}
+              editable={!sendingComment}
               style={[
-                styles.webComposerNote,
-                { backgroundColor: colors.surface, borderTopColor: colors.border },
+                styles.composerInput,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+            />
+            <Pressable
+              onPress={handleSendComment}
+              disabled={!commentText.trim() || sendingComment}
+              style={[
+                styles.sendBtn,
+                {
+                  backgroundColor: commentText.trim()
+                    ? colors.accent
+                    : colors.surfaceElevated,
+                },
               ]}
             >
-              <Smartphone size={14} color={colors.textMuted} />
-              <Text style={[styles.webComposerText, { color: colors.textMuted }]}>
-                Web is view-only — open Jjan! on mobile to drop a comment.
-              </Text>
-            </View>
-          ) : (
-            <View
-              style={[
-                styles.composerBar,
-                { backgroundColor: colors.surface, borderTopColor: colors.border },
-              ]}
-            >
-              <TextInput
-                value={commentText}
-                onChangeText={setCommentText}
-                placeholder="Drop a comment..."
-                placeholderTextColor={colors.textMuted}
-                maxLength={280}
-                returnKeyType="send"
-                onSubmitEditing={handleSendComment}
-                editable={!sendingComment}
-                style={[
-                  styles.composerInput,
-                  {
-                    backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
-                ]}
-              />
-              <Pressable
-                onPress={handleSendComment}
-                disabled={!commentText.trim() || sendingComment}
-                style={[
-                  styles.sendBtn,
-                  {
-                    backgroundColor: commentText.trim()
-                      ? colors.accent
-                      : colors.surfaceElevated,
-                  },
-                ]}
-              >
-                {sendingComment ? (
-                  <ActivityIndicator size="small" color={colors.accentText} />
-                ) : (
-                  <Send
-                    size={16}
-                    color={commentText.trim() ? colors.accentText : colors.textMuted}
-                  />
-                )}
-              </Pressable>
-            </View>
-          )}
+              {sendingComment ? (
+                <ActivityIndicator size="small" color={colors.accentText} />
+              ) : (
+                <Send
+                  size={16}
+                  color={commentText.trim() ? colors.accentText : colors.textMuted}
+                />
+              )}
+            </Pressable>
+          </View>
         </KeyboardAvoidingView>
       )}
     </SafeAreaView>

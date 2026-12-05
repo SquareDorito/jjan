@@ -54,19 +54,48 @@ export async function clearPendingInviteCode(): Promise<void> {
   await AsyncStorage.removeItem(PENDING_INVITE_STORAGE_KEY).catch(() => {});
 }
 
+function getInviteLink(code: string): string {
+  if (INVITE_DOWNLOAD_URL) {
+    // Append ?invite=CODE for web/PWA links, but leave app-store/TestFlight links intact
+    if (
+      /^https?:\/\//i.test(INVITE_DOWNLOAD_URL) &&
+      !/testflight\.apple\.com|apps\.apple\.com|play\.google\.com/i.test(INVITE_DOWNLOAD_URL)
+    ) {
+      const sep = INVITE_DOWNLOAD_URL.includes('?') ? '&' : '?';
+      return `${INVITE_DOWNLOAD_URL}${sep}invite=${encodeURIComponent(code)}`;
+    }
+    return INVITE_DOWNLOAD_URL;
+  }
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
+  }
+
+  return '';
+}
+
 export function buildInviteMessage(
   code: string,
   inviterUsername?: string | null
 ): string {
   const handle = inviterUsername ? `@${inviterUsername}` : 'me';
-  if (INVITE_DOWNLOAD_URL) {
+  const link = getInviteLink(code);
+  if (link) {
     return (
       `Join me on Jjan! 🍻\n` +
-      `Download: ${INVITE_DOWNLOAD_URL}\n` +
-      `Use code ${code} to unlock the app and auto-add ${handle}!`
+      `${link}\n` +
+      `Use code ${code} to unlock and auto-add ${handle}!`
     );
   }
   return `Join me on Jjan! 🍻 Use my invite code ${code} to unlock the app and auto-add me (${handle})!`;
+}
+
+function getWebMobilePlatform(): 'ios' | 'android' | 'desktop' {
+  if (typeof navigator === 'undefined') return 'desktop';
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  return 'desktop';
 }
 
 export async function shareInviteCode(
@@ -75,6 +104,14 @@ export async function shareInviteCode(
 ): Promise<'share' | 'copied'> {
   const message = buildInviteMessage(code, inviterUsername);
   if (Platform.OS === 'web') {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'Join me on Jjan!', text: message });
+        return 'share';
+      } catch {
+        // User cancelled or browser rejected share — fall back to clipboard on desktop
+      }
+    }
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(message).catch(() => {});
     }
@@ -90,6 +127,12 @@ export async function sendInviteViaText(
 ): Promise<'sms' | 'share' | 'copied'> {
   const message = buildInviteMessage(code, inviterUsername);
   if (Platform.OS === 'web') {
+    const mobilePlatform = getWebMobilePlatform();
+    if (mobilePlatform !== 'desktop' && typeof window !== 'undefined') {
+      const sep = mobilePlatform === 'ios' ? '&' : '?';
+      window.location.href = `sms:${sep}body=${encodeURIComponent(message)}`;
+      return 'sms';
+    }
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(message).catch(() => {});
     }

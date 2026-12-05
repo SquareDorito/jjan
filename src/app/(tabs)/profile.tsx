@@ -397,16 +397,14 @@ export default function ProfileScreen() {
               <Text style={[styles.emptySub, { color: colors.textMuted }]}>
                 Every drink you pour shows up here in your personal bar tab.
               </Text>
-              {Platform.OS !== 'web' && (
-                <Pressable
-                  onPress={() => router.push('/(tabs)/checkin')}
-                  style={[styles.emptyBtn, { backgroundColor: colors.accent }]}
-                >
-                  <Text style={[styles.emptyBtnText, { color: colors.accentText }]}>
-                    Pour your first Jjan!
-                  </Text>
-                </Pressable>
-              )}
+              <Pressable
+                onPress={() => router.push('/(tabs)/checkin')}
+                style={[styles.emptyBtn, { backgroundColor: colors.accent }]}
+              >
+                <Text style={[styles.emptyBtnText, { color: colors.accentText }]}>
+                  Pour your first Jjan!
+                </Text>
+              </Pressable>
             </View>
           ) : (
             <View style={styles.drinkGrid}>
@@ -526,9 +524,7 @@ export default function ProfileScreen() {
           </Text>
           {!loading && posts.length === 0 ? (
             <Text style={[styles.mutedHint, { color: colors.textMuted }]}>
-              {Platform.OS === 'web'
-                ? 'No posts yet — open the Jjan! mobile app to snap your first pour!'
-                : 'No posts yet — tap Check In to snap your first pour!'}
+              No posts yet — tap Check In to snap your first pour!
             </Text>
           ) : (
             <View style={styles.postsList}>

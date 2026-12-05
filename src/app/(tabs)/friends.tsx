@@ -352,41 +352,29 @@ export default function FriendsScreen() {
                         </Text>
                       </View>
                       {!exhausted && (
-                        Platform.OS === 'web' ? (
+                        <>
                           <Pressable
-                            onPress={() => handleShareInvite(inv)}
-                            style={[styles.shareCodeBtn, { backgroundColor: colors.accentSoft }]}
+                            onPress={() => handleTextInvite(inv)}
+                            style={[styles.shareCodeBtn, { backgroundColor: colors.accent }]}
                           >
                             {isCopied ? (
-                              <Check size={13} color={colors.accent} />
+                              <Check size={13} color={colors.accentText} />
                             ) : (
-                              <Share2 size={13} color={colors.accent} />
+                              <MessageCircle size={13} color={colors.accentText} />
                             )}
-                            <Text style={[styles.shareCodeText, { color: colors.accent }]}>
-                              {isCopied ? 'Copied' : 'Copy'}
+                            <Text style={[styles.shareCodeText, { color: colors.accentText }]}>
+                              {isCopied ? 'Copied' : 'Text'}
                             </Text>
                           </Pressable>
-                        ) : (
-                          <>
-                            <Pressable
-                              onPress={() => handleTextInvite(inv)}
-                              style={[styles.shareCodeBtn, { backgroundColor: colors.accent }]}
-                            >
-                              <MessageCircle size={13} color={colors.accentText} />
-                              <Text style={[styles.shareCodeText, { color: colors.accentText }]}>
-                                Text
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              onPress={() => handleShareInvite(inv)}
-                              accessibilityLabel="Share invite code"
-                              hitSlop={6}
-                              style={[styles.shareIconBtn, { backgroundColor: colors.accentSoft }]}
-                            >
-                              <Share2 size={13} color={colors.accent} />
-                            </Pressable>
-                          </>
-                        )
+                          <Pressable
+                            onPress={() => handleShareInvite(inv)}
+                            accessibilityLabel="Share invite code"
+                            hitSlop={6}
+                            style={[styles.shareIconBtn, { backgroundColor: colors.accentSoft }]}
+                          >
+                            <Share2 size={13} color={colors.accent} />
+                          </Pressable>
+                        </>
                       )}
                       <Pressable
                         onPress={() => handleDeleteInvite(inv.code)}

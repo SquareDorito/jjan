@@ -244,20 +244,32 @@ async function uploadCheckinPhoto(
   localUri: string,
   suffix: 'back' | 'front'
 ): Promise<string | null> {
-  const manipulated = await ImageManipulator.manipulateAsync(
-    localUri,
-    [{ resize: { width: 1080 } }],
-    { compress: 0.78, format: ImageManipulator.SaveFormat.JPEG }
-  );
+  let uploadUri = localUri;
+  let contentType = 'image/jpeg';
+  try {
+    const manipulated = await ImageManipulator.manipulateAsync(
+      localUri,
+      [{ resize: { width: 1080 } }],
+      { compress: 0.78, format: ImageManipulator.SaveFormat.JPEG }
+    );
+    uploadUri = manipulated.uri;
+  } catch {
+    // Fallback to raw URI if browser cannot transcode a specific format via canvas
+  }
 
-  const response = await fetch(manipulated.uri);
+  const response = await fetch(uploadUri);
+  const blobType = response.headers.get('content-type');
+  if (uploadUri === localUri && blobType && blobType.startsWith('image/')) {
+    contentType = blobType;
+  }
   const arrayBuffer = await response.arrayBuffer();
-  const path = `${userId}/${Date.now()}_${suffix}.jpg`;
+  const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+  const path = `${userId}/${Date.now()}_${suffix}.${ext}`;
 
   const { error } = await supabase.storage
     .from('checkin-photos')
     .upload(path, arrayBuffer, {
-      contentType: 'image/jpeg',
+      contentType,
       upsert: false,
     });
 
@@ -653,9 +665,6 @@ export interface CreateCheckinInput {
 }
 
 export async function createCheckin(input: CreateCheckinInput): Promise<Checkin> {
-  if (Platform.OS === 'web') {
-    throw new Error('Jjan! on Web is view-only. Use the iOS or Android app to post a pour!');
-  }
   const uniqueTagIds = Array.from(new Set(input.taggedFriendIds ?? [])).filter(
     (id) => id && id !== input.userId
   );
@@ -863,9 +872,6 @@ export async function addComment(
   demoMode: boolean,
   authorProfile?: Profile
 ): Promise<Comment> {
-  if (Platform.OS === 'web') {
-    throw new Error('Jjan! on Web is view-only. Use the iOS or Android app to comment!');
-  }
   const body = rawBody.trim();
   if (!body) {
     throw new Error('Write a comment first!');

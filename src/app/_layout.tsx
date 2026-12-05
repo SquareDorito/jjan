@@ -34,13 +34,18 @@ function RootNavigator() {
 
   // Capture invite codes from jjan://invite/JJAN-XXXX (or ?invite=...) deep links
   useEffect(() => {
-    if (!linkingUrl) return;
-    const code = extractInviteCodeFromUrl(linkingUrl);
+    const candidateUrl =
+      linkingUrl ||
+      (Platform.OS === 'web' && typeof window !== 'undefined'
+        ? window.location.href
+        : null);
+    if (!candidateUrl) return;
+    const code = extractInviteCodeFromUrl(candidateUrl);
     if (!code) return;
 
     if (canNavigateToApp) {
-      if (lastHandledInviteUrlRef.current === linkingUrl) return;
-      lastHandledInviteUrlRef.current = linkingUrl;
+      if (lastHandledInviteUrlRef.current === candidateUrl) return;
+      lastHandledInviteUrlRef.current = candidateUrl;
       setPendingInviteCode(null);
       clearPendingInviteCode();
       router.push({ pathname: '/(tabs)/friends', params: { inviteCode: code } });

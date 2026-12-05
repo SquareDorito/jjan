@@ -54,7 +54,6 @@ export function CheckinCard({
 
   const isOwn = checkin.user_id === currentUserId;
   const hasCoords = checkin.latitude != null && checkin.longitude != null;
-  const isWeb = Platform.OS === 'web';
 
   const cheersReactions = reactions.filter((r) => r.emoji === PRIMARY_CHEERS_EMOJI);
   const cheersCount = cheersReactions.length;
@@ -314,7 +313,7 @@ export function CheckinCard({
               ) : (
                 <Pressable onPress={handleOpenPost} style={styles.viewMoreRow} hitSlop={6}>
                   <Text style={[styles.viewMoreMuted, { color: colors.textMuted }]}>
-                    {isWeb ? 'View post details' : 'View details & reply'}
+                    View details &amp; reply
                   </Text>
                   <ChevronRight size={13} color={colors.textMuted} />
                 </Pressable>
@@ -323,7 +322,7 @@ export function CheckinCard({
           ) : (
             <Pressable onPress={handleOpenPost} style={styles.emptyCommentRow} hitSlop={6}>
               <Text style={[styles.viewMoreMuted, { color: colors.textMuted }]}>
-                {isWeb ? 'View post details' : 'Add a comment...'}
+                Add a comment...
               </Text>
               <ChevronRight size={13} color={colors.textMuted} />
             </Pressable>

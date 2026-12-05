@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as Location from 'expo-location';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Camera, Check, Ghost, MapPin, Smartphone, Users, X } from 'lucide-react-native';
+import { Camera, Check, Ghost, MapPin, Users, X } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -53,6 +53,7 @@ export default function CheckInScreen() {
   const [taggedFriendIds, setTaggedFriendIds] = useState<string[]>([]);
 
   const [posting, setPosting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const hasPhotos = Boolean(backPhotoUri || frontPhotoUri);
   const hasPhotosRef = useRef(hasPhotos);
@@ -111,18 +112,46 @@ export default function CheckInScreen() {
       setLatitude(pos.coords.latitude);
       setLongitude(pos.coords.longitude);
 
-      const places = await Location.reverseGeocodeAsync({
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-      });
-      if (postGhostModeRef.current) return;
-
-      const first = places[0];
-      if (first) {
-        const parts = [first.name || first.street, first.district || first.city].filter(Boolean);
-        setLocationName(parts.slice(0, 2).join(', '));
+      if (Platform.OS === 'web') {
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}`
+          );
+          if (res.ok && !postGhostModeRef.current) {
+            const geo = (await res.json()) as {
+              address?: {
+                neighbourhood?: string;
+                suburb?: string;
+                city?: string;
+                town?: string;
+                village?: string;
+              };
+            };
+            const parts = [
+              geo.address?.neighbourhood || geo.address?.suburb,
+              geo.address?.city || geo.address?.town || geo.address?.village,
+            ].filter(Boolean);
+            setLocationName(parts.slice(0, 2).join(', ') || 'Pinned location');
+          } else if (!postGhostModeRef.current) {
+            setLocationName('Pinned location');
+          }
+        } catch {
+          if (!postGhostModeRef.current) setLocationName('Pinned location');
+        }
       } else {
-        setLocationName('Pinned location');
+        const places = await Location.reverseGeocodeAsync({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        });
+        if (postGhostModeRef.current) return;
+
+        const first = places[0];
+        if (first) {
+          const parts = [first.name || first.street, first.district || first.city].filter(Boolean);
+          setLocationName(parts.slice(0, 2).join(', '));
+        } else {
+          setLocationName('Pinned location');
+        }
       }
       if (!silent) {
         Haptics.selectionAsync().catch(() => {});
@@ -149,7 +178,7 @@ export default function CheckInScreen() {
   // Load accepted friends for "Drinking With" tagging
   useFocusEffect(
     useCallback(() => {
-      if (Platform.OS === 'web' || !profile) return;
+      if (!profile) return;
       let active = true;
       fetchFriendships(profile.id, demoMode)
         .then((rows) => {
@@ -204,8 +233,11 @@ export default function CheckInScreen() {
   };
 
   const handlePost = async () => {
+    setFormError(null);
     if (!selectedDrink || !profile) {
-      Alert.alert('Empty glass!', 'Pick what you are drinking first.');
+      const msg = 'Pick what you are drinking first.';
+      setFormError(msg);
+      if (Platform.OS !== 'web') Alert.alert('Empty glass!', msg);
       return;
     }
 
@@ -232,53 +264,17 @@ export default function CheckInScreen() {
       setFrontPhotoUri(null);
       setTaggedFriendIds([]);
       setPostGhostMode(profileGhostMode);
+      setFormError(null);
       clearLocation();
       router.push('/(tabs)');
     } catch (err) {
-      Alert.alert('Could not post', err instanceof Error ? err.message : 'Please try again.');
+      const msg = err instanceof Error ? err.message : 'Please try again.';
+      setFormError(msg);
+      if (Platform.OS !== 'web') Alert.alert('Could not post', msg);
     } finally {
       setPosting(false);
     }
   };
-
-  if (Platform.OS === 'web') {
-    return (
-      <SafeAreaView
-        edges={['top']}
-        style={[styles.root, { backgroundColor: colors.background }]}
-      >
-        <View style={[styles.header, { borderBottomColor: colors.border }]}>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>Jjan!</Text>
-        </View>
-        <View style={styles.webReadOnlyWrap}>
-          <View
-            style={[
-              styles.webReadOnlyCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View style={[styles.webIconWrap, { backgroundColor: colors.accentSoft }]}>
-              <Smartphone size={26} color={colors.accent} />
-            </View>
-            <Text style={[styles.webReadOnlyTitle, { color: colors.text }]}>
-              Web is view-only
-            </Text>
-            <Text style={[styles.webReadOnlySub, { color: colors.textSecondary }]}>
-              Open Jjan! on your iPhone or Android to snap a dual-camera pour and drop a pin.
-            </Text>
-            <Pressable
-              onPress={() => router.replace('/(tabs)')}
-              style={[styles.postBtn, { backgroundColor: colors.accent }]}
-            >
-              <Text style={[styles.postBtnText, { color: colors.accentText }]}>
-                Back to Feed
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView
@@ -343,6 +339,43 @@ export default function CheckInScreen() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
+          {formError && (
+            <View
+              style={[
+                styles.errorBanner,
+                { backgroundColor: colors.surface, borderColor: colors.danger },
+              ]}
+            >
+              <Text style={[styles.errorBannerText, { color: colors.danger }]}>
+                {formError}
+              </Text>
+            </View>
+          )}
+
+          {/* On web, offer an immediate prominent photo-capture card at the top */}
+          {Platform.OS === 'web' && !hasPhotos && (
+            <Pressable
+              onPress={() => setCameraOpen(true)}
+              style={({ pressed }) => [
+                styles.webPhotoHero,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <View style={[styles.webPhotoHeroIcon, { backgroundColor: colors.accentSoft }]}>
+                <Camera size={22} color={colors.accent} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.photoStripTitle, { color: colors.text }]}>
+                  Snap your drink &amp; selfie
+                </Text>
+                <Text style={[styles.photoStripSub, { color: colors.textMuted }]}>
+                  Open camera or pick from photo library
+                </Text>
+              </View>
+            </Pressable>
+          )}
+
           {/* Compact photo strip right after camera capture */}
           {hasPhotos && (
             <View
@@ -608,7 +641,9 @@ export default function CheckInScreen() {
         onClose={() => setCameraOpen(false)}
         onCancel={() => {
           setCameraOpen(false);
-          router.navigate('/(tabs)');
+          if (Platform.OS !== 'web') {
+            router.navigate('/(tabs)');
+          }
         }}
         confirmLabel={selectedDrink ? 'Use Photo' : 'Pick Drink'}
         onCapture={({ backUri, frontUri }) => {
@@ -670,6 +705,34 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 20,
     paddingBottom: 40,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  errorBanner: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  errorBannerText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  webPhotoHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  webPhotoHeroIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   photoStrip: {
     flexDirection: 'row',
