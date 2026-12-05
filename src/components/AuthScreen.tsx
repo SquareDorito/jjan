@@ -1,6 +1,8 @@
+import * as Linking from 'expo-linking';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -138,6 +140,22 @@ export function AuthScreen() {
               </Text>
             </Pressable>
           )}
+
+          <Pressable
+            onPress={() => {
+              const url =
+                Platform.OS === 'web' && typeof window !== 'undefined'
+                  ? `${window.location.origin}/privacy`
+                  : 'https://jjan-seven.vercel.app/privacy';
+              Linking.openURL(url).catch(() => {});
+            }}
+            style={styles.privacyLink}
+            hitSlop={8}
+          >
+            <Text style={[styles.privacyLinkText, { color: colors.textMuted }]}>
+              Privacy Policy
+            </Text>
+          </Pressable>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -229,5 +247,13 @@ const styles = StyleSheet.create({
   demoBtnText: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  privacyLink: {
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  privacyLinkText: {
+    fontSize: 12,
+    textDecorationLine: 'underline',
   },
 });
