@@ -10,31 +10,22 @@ export interface WebPullToRefreshProps {
   children: React.ReactNode;
 }
 
-const TRIGGER_PX = 54;
-const MAX_PULL_PX = 78;
+const TRIGGER_PX = 56;
+const MAX_PULL_PX = 88;
+const REFRESH_HOLD_PX = 48;
 
-function hasScrolledAncestor(target: EventTarget | null, boundary: HTMLElement | null): boolean {
+function isScrolledDown(target: EventTarget | null, boundary: HTMLElement | null): boolean {
   let node = target as HTMLElement | null;
   while (node && node !== boundary) {
     if (node.scrollTop > 1) return true;
     node = node.parentElement;
   }
-  if (boundary && boundary.scrollTop > 1) return true;
-  // Also inspect the primary vertical scroll container inside the wrapper
-  if (boundary) {
-    const scrollables = boundary.querySelectorAll<HTMLElement>('*');
-    for (let i = 0; i < scrollables.length; i++) {
-      const el = scrollables[i];
-      if (el.scrollTop > 1 && el.scrollHeight > el.clientHeight + 2) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return Boolean(boundary && boundary.scrollTop > 1);
 }
 
 /**
- * Custom touch pull-to-refresh for mobile Web & standalone iOS/Android PWAs.
+ * 60/120fps GPU-composited touch pull-to-refresh for mobile Web & standalone PWAs.
+ * Updates DOM transforms directly via refs so dragging causes zero React re-renders.
  */
 export function WebPullToRefresh({
   refreshing,
@@ -42,27 +33,76 @@ export function WebPullToRefresh({
   children,
 }: WebPullToRefreshProps) {
   const { colors } = useAppTheme();
+
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const indicatorRef = useRef<HTMLDivElement | null>(null);
+  const arrowRef = useRef<HTMLDivElement | null>(null);
+
   const startYRef = useRef<number | null>(null);
   const startXRef = useRef<number | null>(null);
   const pullingRef = useRef(false);
   const pullDistanceRef = useRef(0);
+  const readyRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
   const refreshingRef = useRef(refreshing);
   const onRefreshRef = useRef(onRefresh);
 
   refreshingRef.current = refreshing;
   onRefreshRef.current = onRefresh;
 
-  const [pullDistance, setPullDistance] = useState(0);
-  const [dragging, setDragging] = useState(false);
+  const [readyToTrigger, setReadyToTrigger] = useState(false);
+
+  const applyTransform = (px: number, animate: boolean) => {
+    const content = contentRef.current;
+    const indicator = indicatorRef.current;
+    const arrow = arrowRef.current;
+
+    if (content) {
+      content.style.transition = animate
+        ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
+        : 'none';
+      content.style.transform = px > 0 ? `translate3d(0, ${px.toFixed(1)}px, 0)` : 'translate3d(0, 0, 0)';
+    }
+
+    if (indicator) {
+      const progress = Math.min(1, px / TRIGGER_PX);
+      indicator.style.transition = animate ? 'opacity 200ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+      indicator.style.opacity = refreshingRef.current ? '1' : String(progress);
+      indicator.style.transform = `translate3d(0, ${Math.min(0, px - REFRESH_HOLD_PX).toFixed(1)}px, 0)`;
+    }
+
+    if (arrow) {
+      arrow.style.transform = readyRef.current ? 'rotate(180deg)' : 'rotate(0deg)';
+    }
+  };
+
+  // Sync hold/collapse animation when `refreshing` prop toggles
+  useEffect(() => {
+    if (refreshing) {
+      applyTransform(REFRESH_HOLD_PX, true);
+    } else if (!pullingRef.current) {
+      readyRef.current = false;
+      setReadyToTrigger(false);
+      applyTransform(0, true);
+    }
+  }, [refreshing]);
 
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
 
+    const scheduleFrame = (px: number) => {
+      if (rafRef.current !== null) return;
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        applyTransform(px, false);
+      });
+    };
+
     const onTouchStart = (e: TouchEvent) => {
       if (refreshingRef.current || e.touches.length !== 1) return;
-      if (hasScrolledAncestor(e.target, el)) {
+      if (isScrolledDown(e.target, el)) {
         startYRef.current = null;
         return;
       }
@@ -70,6 +110,7 @@ export function WebPullToRefresh({
       startXRef.current = e.touches[0].clientX;
       pullingRef.current = false;
       pullDistanceRef.current = 0;
+      readyRef.current = false;
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -83,53 +124,67 @@ export function WebPullToRefresh({
       const dx = Math.abs(touch.clientX - startXRef.current);
 
       if (!pullingRef.current) {
-        // Cancel if user scrolled up or is swiping horizontally
         if (dy <= 6 || dx > dy) {
-          if (dy < -4 || dx > 16) {
+          if (dy < -4 || dx > 14) {
             startYRef.current = null;
           }
           return;
         }
-        if (hasScrolledAncestor(e.target, el)) {
+        if (isScrolledDown(e.target, el)) {
           startYRef.current = null;
           return;
         }
         pullingRef.current = true;
-        setDragging(true);
       }
 
       if (dy <= 0) {
         pullDistanceRef.current = 0;
-        setPullDistance(0);
+        scheduleFrame(0);
         return;
       }
 
-      // Prevent browser overscroll bounce while actively pulling down
       if (e.cancelable) {
         e.preventDefault();
       }
 
-      const damped = Math.min(MAX_PULL_PX, Math.pow(dy, 0.85) * 0.9);
+      // Smooth iOS-style asymptotic rubber-band resistance
+      const damped = MAX_PULL_PX * (1 - Math.exp(-(dy - 6) / 135));
       pullDistanceRef.current = damped;
-      setPullDistance(damped);
+
+      const nextReady = damped >= TRIGGER_PX;
+      if (nextReady !== readyRef.current) {
+        readyRef.current = nextReady;
+        setReadyToTrigger(nextReady);
+      }
+
+      scheduleFrame(damped);
     };
 
     const finishTouch = () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+
       if (!pullingRef.current) {
         startYRef.current = null;
         startXRef.current = null;
         return;
       }
+
       const shouldRefresh = pullDistanceRef.current >= TRIGGER_PX && !refreshingRef.current;
       pullingRef.current = false;
       startYRef.current = null;
       startXRef.current = null;
       pullDistanceRef.current = 0;
-      setDragging(false);
-      setPullDistance(0);
+      readyRef.current = false;
+      setReadyToTrigger(false);
 
       if (shouldRefresh) {
+        applyTransform(REFRESH_HOLD_PX, true);
         onRefreshRef.current();
+      } else {
+        applyTransform(0, true);
       }
     };
 
@@ -139,16 +194,15 @@ export function WebPullToRefresh({
     el.addEventListener('touchcancel', finishTouch, { passive: true });
 
     return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', finishTouch);
       el.removeEventListener('touchcancel', finishTouch);
     };
   }, []);
-
-  const visibleOffset = refreshing ? 48 : pullDistance;
-  const readyToTrigger = pullDistance >= TRIGGER_PX;
-  const progress = Math.min(1, pullDistance / TRIGGER_PX);
 
   return (
     <div
@@ -162,16 +216,21 @@ export function WebPullToRefresh({
         minHeight: 0,
       }}
     >
-      {/* Pull-to-refresh indicator behind the list */}
-      <View
-        pointerEvents="none"
-        style={[
-          styles.indicatorWrap,
-          {
-            opacity: refreshing ? 1 : progress,
-            height: 48,
-          },
-        ]}
+      <div
+        ref={indicatorRef}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: REFRESH_HOLD_PX,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          pointerEvents: 'none',
+          opacity: refreshing ? 1 : 0,
+          willChange: 'transform, opacity',
+        }}
       >
         {refreshing ? (
           <View style={styles.indicatorRow}>
@@ -182,16 +241,18 @@ export function WebPullToRefresh({
           </View>
         ) : (
           <View style={styles.indicatorRow}>
-            <View
+            <div
+              ref={arrowRef}
               style={{
-                transform: [{ rotate: readyToTrigger ? '180deg' : '0deg' }],
+                display: 'flex',
+                transition: 'transform 160ms ease',
               }}
             >
               <ArrowDown
                 size={15}
                 color={readyToTrigger ? colors.accent : colors.textMuted}
               />
-            </View>
+            </div>
             <Text
               style={[
                 styles.indicatorText,
@@ -202,17 +263,16 @@ export function WebPullToRefresh({
             </Text>
           </View>
         )}
-      </View>
+      </div>
 
-      {/* Content shifts down smoothly during pull / refresh */}
       <div
+        ref={contentRef}
         style={{
           flex: 1,
           display: 'flex',
           flexDirection: 'column',
           minHeight: 0,
-          transform: `translate3d(0, ${visibleOffset}px, 0)`,
-          transition: dragging ? 'none' : 'transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+          willChange: 'transform',
         }}
       >
         {children}
@@ -222,14 +282,6 @@ export function WebPullToRefresh({
 }
 
 const styles = StyleSheet.create({
-  indicatorWrap: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   indicatorRow: {
     flexDirection: 'row',
     alignItems: 'center',

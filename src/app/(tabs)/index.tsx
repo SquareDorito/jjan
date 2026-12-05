@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Bell, List, Map as MapIcon, MapPin, Plus, RefreshCw, X } from 'lucide-react-native';
+import { Bell, List, Map as MapIcon, MapPin, Plus, X } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -256,28 +256,6 @@ export default function FeedScreen() {
               </Text>
             </Pressable>
           </View>
-
-          {Platform.OS === 'web' && (
-            <Pressable
-              onPress={() => {
-                setRefreshing(true);
-                loadFeed();
-              }}
-              disabled={refreshing}
-              hitSlop={6}
-              accessibilityLabel="Refresh feed"
-              style={[
-                styles.headerIconBtn,
-                {
-                  backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.border,
-                  opacity: refreshing ? 0.55 : 1,
-                },
-              ]}
-            >
-              <RefreshCw size={14} color={colors.textSecondary} />
-            </Pressable>
-          )}
 
           <Pressable
             onPress={() => router.push('/activity')}

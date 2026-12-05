@@ -1,11 +1,10 @@
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ArrowLeft, Bell, RefreshCw } from 'lucide-react-native';
+import { ArrowLeft, Bell } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Platform,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -123,21 +122,7 @@ export default function ActivityScreen() {
           <ArrowLeft size={18} color={colors.text} />
         </Pressable>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Activity</Text>
-        {Platform.OS === 'web' ? (
-          <Pressable
-            onPress={() => {
-              setRefreshing(true);
-              loadActivity();
-            }}
-            style={[styles.iconBtn, { backgroundColor: colors.surfaceElevated }]}
-            hitSlop={8}
-            accessibilityLabel="Refresh activity"
-          >
-            <RefreshCw size={15} color={colors.textSecondary} />
-          </Pressable>
-        ) : (
-          <View style={styles.headerSpacer} />
-        )}
+        <View style={styles.headerSpacer} />
       </View>
 
       {loading ? (
