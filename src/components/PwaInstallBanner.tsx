@@ -103,11 +103,26 @@ export function PwaInstallBanner() {
     }
   };
 
+  const handleIosTap = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Jjan!',
+          url: typeof window !== 'undefined' ? window.location.origin : 'https://jjan-seven.vercel.app',
+        });
+      } catch {
+        // user dismissed share sheet
+      }
+    }
+  };
+
   return (
-    <View
-      style={[
+    <Pressable
+      onPress={deferredPrompt ? handleInstallClick : handleIosTap}
+      style={({ pressed }) => [
         styles.banner,
         { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+        pressed && { opacity: 0.88 },
       ]}
     >
       <View style={[styles.iconWrap, { backgroundColor: colors.accent }]}>
@@ -122,34 +137,44 @@ export function PwaInstallBanner() {
         <Text style={[styles.title, { color: colors.text }]}>
           Add Jjan! to your Home Screen
         </Text>
-        <Text style={[styles.sub, { color: colors.textSecondary }]}>
-          {deferredPrompt
-            ? 'Install for full-screen access right from your home screen.'
-            : iosChrome
-              ? 'Tap the Share icon in the top right, then “Add to Home Screen”.'
-              : 'Tap the Share icon, then “Add to Home Screen” for the full app.'}
-        </Text>
+        {deferredPrompt ? (
+          <Text style={[styles.sub, { color: colors.textSecondary }]}>
+            Install for full-screen access right from your home screen.
+          </Text>
+        ) : (
+          <View style={styles.inlineSubRow}>
+            <Text style={[styles.sub, { color: colors.textSecondary }]}>Tap</Text>
+            <View style={[styles.inlineShareBadge, { backgroundColor: colors.surface }]}>
+              <Share size={11} color={colors.accent} />
+            </View>
+            <Text style={[styles.sub, { color: colors.textSecondary }]}>
+              {iosChrome
+                ? 'in the top right → “Add to Home Screen”'
+                : '→ “Add to Home Screen”'}
+            </Text>
+          </View>
+        )}
       </View>
 
       {deferredPrompt && (
-        <Pressable
-          onPress={handleInstallClick}
-          style={[styles.installBtn, { backgroundColor: colors.accent }]}
-        >
+        <View style={[styles.installBtn, { backgroundColor: colors.accent }]}>
           <Text style={[styles.installBtnText, { color: colors.accentText }]}>
             Install
           </Text>
-        </Pressable>
+        </View>
       )}
 
       <Pressable
-        onPress={handleDismiss}
+        onPress={(e) => {
+          e.stopPropagation();
+          handleDismiss();
+        }}
         hitSlop={8}
         accessibilityLabel="Dismiss install tip"
       >
         <X size={16} color={colors.textSecondary} />
       </Pressable>
-    </View>
+    </Pressable>
   );
 }
 
@@ -181,6 +206,19 @@ const styles = StyleSheet.create({
   sub: {
     fontSize: 11.5,
     lineHeight: 15,
+  },
+  inlineSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  inlineShareBadge: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   installBtn: {
     paddingHorizontal: 10,
