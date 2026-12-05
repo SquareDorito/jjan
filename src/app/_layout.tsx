@@ -39,10 +39,9 @@ function measureIosStandaloneTopInset(): number {
     document.body.appendChild(probe);
     const measured = Math.round(probe.getBoundingClientRect().height);
     document.body.removeChild(probe);
-    // Guarantee clearance even on iOS versions where env(safe-area-inset-top) reports 0px under Liquid Glass blur
-    return Math.max(measured, 24);
+    return measured;
   } catch {
-    return 24;
+    return 0;
   }
 }
 
