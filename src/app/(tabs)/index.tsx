@@ -20,6 +20,7 @@ import { LocationPinModal } from '@/components/LocationPinModal';
 import { NativeMap } from '@/components/NativeMap';
 import { PwaInstallBanner } from '@/components/PwaInstallBanner';
 import { UserAvatar } from '@/components/UserAvatar';
+import { WebPullToRefresh } from '@/components/WebPullToRefresh';
 import { getDrinkById } from '@/constants/drinks';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
@@ -311,43 +312,51 @@ export default function FeedScreen() {
           <ActivityIndicator color={colors.accent} />
         </View>
       ) : viewMode === 'scroll' ? (
-        <FlatList
-          data={checkins}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          ListHeaderComponent={Platform.OS === 'web' ? <PwaInstallBanner /> : undefined}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                setRefreshing(true);
-                loadFeed();
-              }}
-              tintColor={colors.accent}
-            />
-          }
-          renderItem={({ item }) => (
-            <CheckinCard
-              checkin={item}
-              currentUserId={profile?.id ?? ''}
-              onPressLocation={(c) => setSelectedPinModal(c)}
-              onPressPost={handleOpenPost}
-              onToggleReaction={handleToggleReaction}
-              onToggleCommentLike={handleToggleCommentLike}
-              onDelete={handleDelete}
-            />
-          )}
-          ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                Nobody&apos;s poured one yet?!
-              </Text>
-              <Text style={[styles.emptyDesc, { color: colors.textSecondary }]}>
-                Start the round or add your crew to see what everyone&apos;s sipping.
-              </Text>
-            </View>
-          }
-        />
+        <WebPullToRefresh
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            loadFeed();
+          }}
+        >
+          <FlatList
+            data={checkins}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            ListHeaderComponent={Platform.OS === 'web' ? <PwaInstallBanner /> : undefined}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => {
+                  setRefreshing(true);
+                  loadFeed();
+                }}
+                tintColor={colors.accent}
+              />
+            }
+            renderItem={({ item }) => (
+              <CheckinCard
+                checkin={item}
+                currentUserId={profile?.id ?? ''}
+                onPressLocation={(c) => setSelectedPinModal(c)}
+                onPressPost={handleOpenPost}
+                onToggleReaction={handleToggleReaction}
+                onToggleCommentLike={handleToggleCommentLike}
+                onDelete={handleDelete}
+              />
+            )}
+            ListEmptyComponent={
+              <View style={styles.emptyBox}>
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                  Nobody&apos;s poured one yet?!
+                </Text>
+                <Text style={[styles.emptyDesc, { color: colors.textSecondary }]}>
+                  Start the round or add your crew to see what everyone&apos;s sipping.
+                </Text>
+              </View>
+            }
+          />
+        </WebPullToRefresh>
       ) : (
         <View style={styles.mapWrap}>
           <NativeMap

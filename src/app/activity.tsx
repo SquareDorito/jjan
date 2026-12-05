@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { UserAvatar } from '@/components/UserAvatar';
+import { WebPullToRefresh } from '@/components/WebPullToRefresh';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import {
@@ -144,20 +145,27 @@ export default function ActivityScreen() {
           <ActivityIndicator color={colors.accent} />
         </View>
       ) : (
-        <FlatList
-          data={items}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                setRefreshing(true);
-                loadActivity();
-              }}
-              tintColor={colors.accent}
-            />
-          }
+        <WebPullToRefresh
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            loadActivity();
+          }}
+        >
+          <FlatList
+            data={items}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => {
+                  setRefreshing(true);
+                  loadActivity();
+                }}
+                tintColor={colors.accent}
+              />
+            }
           renderItem={({ item }) => {
             const { badge, message } = getActivityCopy(item);
             const itemMs = new Date(item.created_at).getTime();
@@ -246,6 +254,7 @@ export default function ActivityScreen() {
             </View>
           }
         />
+        </WebPullToRefresh>
       )}
     </SafeAreaView>
   );

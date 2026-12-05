@@ -31,6 +31,7 @@ import { DrinkIcon } from '@/components/DrinkIcon';
 import { DualPhotoView } from '@/components/DualPhotoView';
 import { NativeMap } from '@/components/NativeMap';
 import { UserAvatar } from '@/components/UserAvatar';
+import { WebPullToRefresh } from '@/components/WebPullToRefresh';
 import { getDrinkById, getDrinkCategoryLabel } from '@/constants/drinks';
 import { PRIMARY_CHEERS_EMOJI } from '@/constants/reactions';
 import { useAuth } from '@/context/AuthContext';
@@ -253,6 +254,13 @@ export default function PostDetailScreen() {
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
+          <WebPullToRefresh
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              loadPost();
+            }}
+          >
           <ScrollView
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
@@ -656,6 +664,7 @@ export default function PostDetailScreen() {
               </View>
             )}
           </ScrollView>
+          </WebPullToRefresh>
 
           {/* Bottom Comment Composer */}
           <View

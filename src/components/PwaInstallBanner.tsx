@@ -118,7 +118,7 @@ export function PwaInstallBanner() {
         <Text style={[styles.sub, { color: colors.textSecondary }]}>
           {deferredPrompt
             ? 'Install for full-screen access right from your home screen.'
-            : 'Tap Share in Safari, then “Add to Home Screen” for the full app.'}
+            : 'Tap Share (□↑), then “Add to Home Screen” for the full app.'}
         </Text>
       </View>
 
