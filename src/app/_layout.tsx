@@ -20,13 +20,49 @@ import {
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+function measureIosStandaloneTopInset(): number {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
+    return 0;
+  }
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  const isStandalone =
+    nav.standalone === true ||
+    (typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches);
+  const isIos = /iPhone|iPad|iPod/i.test(nav.userAgent || '');
+  if (!isStandalone || !isIos) return 0;
+
+  try {
+    const probe = document.createElement('div');
+    probe.style.cssText =
+      'position:fixed;top:0;left:0;height:env(safe-area-inset-top, 0px);visibility:hidden;pointer-events:none;';
+    document.body.appendChild(probe);
+    const measured = Math.round(probe.getBoundingClientRect().height);
+    document.body.removeChild(probe);
+    // Guarantee clearance even on iOS versions where env(safe-area-inset-top) reports 0px under Liquid Glass blur
+    return Math.max(measured, 24);
+  } catch {
+    return 24;
+  }
+}
+
 function RootNavigator() {
   const { isDark, colors } = useAppTheme();
   const { session, profile, demoMode, loading } = useAuth();
   const router = useRouter();
   const linkingUrl = Linking.useLinkingURL();
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
+  const [iosPwaTopInset, setIosPwaTopInset] = useState(0);
   const lastHandledInviteUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const updateInset = () => setIosPwaTopInset(measureIosStandaloneTopInset());
+    updateInset();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('resize', updateInset);
+      return () => window.removeEventListener('resize', updateInset);
+    }
+  }, []);
   const needsInviteCode = Boolean(
     session && !demoMode && profile && profile.invite_verified === false
   );
@@ -138,32 +174,39 @@ function RootNavigator() {
   return (
     <ThemeProvider value={navTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      {loading ? (
-        <View
-          style={{
-            flex: 1,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: colors.background,
-          }}
-        >
-          <ActivityIndicator color={colors.accent} />
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        {iosPwaTopInset > 0 && (
+          <View style={{ height: iosPwaTopInset, backgroundColor: colors.background }} />
+        )}
+        <View style={{ flex: 1 }}>
+          {loading ? (
+            <View
+              style={{
+                flex: 1,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.background,
+              }}
+            >
+              <ActivityIndicator color={colors.accent} />
+            </View>
+          ) : !session && !demoMode ? (
+            <AuthScreen />
+          ) : needsInviteCode ? (
+            <InviteCodeGate
+              initialCode={pendingInviteCode}
+              onRedeemed={() => setPendingInviteCode(null)}
+            />
+          ) : (
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="activity" />
+              <Stack.Screen name="post/[id]" />
+              <Stack.Screen name="user/[id]" />
+            </Stack>
+          )}
         </View>
-      ) : !session && !demoMode ? (
-        <AuthScreen />
-      ) : needsInviteCode ? (
-        <InviteCodeGate
-          initialCode={pendingInviteCode}
-          onRedeemed={() => setPendingInviteCode(null)}
-        />
-      ) : (
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="activity" />
-          <Stack.Screen name="post/[id]" />
-          <Stack.Screen name="user/[id]" />
-        </Stack>
-      )}
+      </View>
     </ThemeProvider>
   );
 }
