@@ -30,10 +30,16 @@ function isIosBrowser(): boolean {
   return /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 }
 
+function isIosChrome(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /CriOS/i.test(navigator.userAgent || '');
+}
+
 export function PwaInstallBanner() {
   const { colors } = useAppTheme();
   const [dismissed, setDismissed] = useState(true);
   const [iosGuide, setIosGuide] = useState(false);
+  const [iosChrome, setIosChrome] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
 
@@ -48,6 +54,7 @@ export function PwaInstallBanner() {
         setDismissed(false);
         if (isIosBrowser()) {
           setIosGuide(true);
+          setIosChrome(isIosChrome());
         }
       })
       .catch(() => {});
@@ -118,7 +125,9 @@ export function PwaInstallBanner() {
         <Text style={[styles.sub, { color: colors.textSecondary }]}>
           {deferredPrompt
             ? 'Install for full-screen access right from your home screen.'
-            : 'Tap Share (□↑), then “Add to Home Screen” for the full app.'}
+            : iosChrome
+              ? 'Tap the Share icon in the top right, then “Add to Home Screen”.'
+              : 'Tap the Share icon, then “Add to Home Screen” for the full app.'}
         </Text>
       </View>
 
