@@ -112,3 +112,23 @@ export interface Friendship {
   requester?: Profile;
   addressee?: Profile;
 }
+
+export type ActivityType =
+  | 'reaction'
+  | 'comment'
+  | 'comment_like'
+  | 'tag'
+  | 'friend_request';
+
+export interface ActivityItem {
+  id: string;
+  type: ActivityType;
+  created_at: string;
+  actor: Profile | null;
+  actor_id: string;
+  checkin_id?: string | null;
+  drink_name?: string | null;
+  photo_url?: string | null;
+  snippet?: string | null;
+  emoji?: string | null;
+}

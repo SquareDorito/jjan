@@ -159,6 +159,7 @@ function RootNavigator() {
       ) : (
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="activity" />
           <Stack.Screen name="post/[id]" />
           <Stack.Screen name="user/[id]" />
         </Stack>

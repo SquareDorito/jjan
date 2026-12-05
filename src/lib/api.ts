@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import { DEMO_PROFILE } from '@/context/AuthContext';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import {
+  ActivityItem,
   Checkin,
   Comment,
   DrinkItem,
@@ -1443,4 +1444,236 @@ export async function redeemInviteCode(
     inviter_username: null,
     inviter_display_name: null,
   }) as RedeemInviteResult;
+}
+
+// ---------------------------------------------------------------------------
+// Activity / Notifications Inbox API (zero extra SQL tables needed)
+// ---------------------------------------------------------------------------
+function activitySeenKey(userId: string): string {
+  return `jjan_activity_last_seen_${userId}`;
+}
+
+export async function getActivityLastSeenAt(userId: string): Promise<number> {
+  const raw = await AsyncStorage.getItem(activitySeenKey(userId)).catch(() => null);
+  if (!raw) return 0;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export async function markActivitySeen(userId: string): Promise<number> {
+  const now = Date.now();
+  await AsyncStorage.setItem(activitySeenKey(userId), String(now)).catch(() => {});
+  return now;
+}
+
+export async function fetchActivityFeed(
+  userId: string,
+  demoMode: boolean
+): Promise<ActivityItem[]> {
+  if (demoMode || !isSupabaseConfigured) {
+    const items: ActivityItem[] = [];
+    for (const c of demoCheckins) {
+      if (c.user_id === userId) {
+        for (const r of c.reactions ?? []) {
+          if (r.user_id !== userId) {
+            items.push({
+              id: `rx-${r.id}`,
+              type: 'reaction',
+              created_at: r.created_at,
+              actor: r.profile ?? null,
+              actor_id: r.user_id,
+              checkin_id: c.id,
+              drink_name: c.drink_name,
+              photo_url: c.back_photo_url,
+              emoji: r.emoji,
+            });
+          }
+        }
+        for (const cm of c.comments ?? []) {
+          if (cm.user_id !== userId) {
+            items.push({
+              id: `cm-${cm.id}`,
+              type: 'comment',
+              created_at: cm.created_at,
+              actor: cm.profile ?? null,
+              actor_id: cm.user_id,
+              checkin_id: c.id,
+              drink_name: c.drink_name,
+              photo_url: c.back_photo_url,
+              snippet: cm.body,
+            });
+          }
+        }
+      }
+      for (const t of c.tags ?? []) {
+        if (t.tagged_user_id === userId && c.user_id !== userId) {
+          items.push({
+            id: `tag-${c.id}-${t.tagged_user_id}`,
+            type: 'tag',
+            created_at: t.created_at ?? c.created_at,
+            actor: c.profile ?? null,
+            actor_id: c.user_id,
+            checkin_id: c.id,
+            drink_name: c.drink_name,
+            photo_url: c.back_photo_url,
+          });
+        }
+      }
+    }
+    if (items.length === 0) {
+      items.push({
+        id: 'demo-act-1',
+        type: 'reaction',
+        created_at: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
+        actor: DEMO_FRIENDS[0],
+        actor_id: DEMO_FRIENDS[0].id,
+        checkin_id: 'demo-c-4',
+        drink_name: 'Somaek',
+        emoji: '🍻',
+      });
+    }
+    return items.sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  const [reactionsRes, commentsRes, commentLikesRes, tagsRes, requestsRes] =
+    await Promise.all([
+      supabase
+        .from('reactions')
+        .select(
+          'id, user_id, emoji, created_at, checkin:checkins!inner(id, user_id, drink_name, back_photo_url), actor:profiles!reactions_user_id_fkey(*)'
+        )
+        .eq('checkin.user_id', userId)
+        .neq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(25),
+      supabase
+        .from('comments')
+        .select(
+          'id, user_id, body, created_at, checkin:checkins!inner(id, user_id, drink_name, back_photo_url), actor:profiles!comments_user_id_fkey(*)'
+        )
+        .eq('checkin.user_id', userId)
+        .neq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(25),
+      supabase
+        .from('comment_likes')
+        .select(
+          'id, user_id, created_at, comment:comments!inner(id, checkin_id, user_id, body), actor:profiles!comment_likes_user_id_fkey(*)'
+        )
+        .eq('comment.user_id', userId)
+        .neq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(25),
+      supabase
+        .from('checkin_tags')
+        .select(
+          'checkin_id, tagged_user_id, created_at, checkin:checkins!inner(id, user_id, drink_name, back_photo_url, profile:profiles!checkins_user_id_fkey(*))'
+        )
+        .eq('tagged_user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(20),
+      supabase
+        .from('friendships')
+        .select(
+          'id, requester_id, created_at, actor:profiles!friendships_requester_id_fkey(*)'
+        )
+        .eq('addressee_id', userId)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ]);
+
+  const items: ActivityItem[] = [];
+
+  if (!reactionsRes.error && reactionsRes.data) {
+    for (const row of reactionsRes.data as any[]) {
+      const checkin = Array.isArray(row.checkin) ? row.checkin[0] : row.checkin;
+      const actor = Array.isArray(row.actor) ? row.actor[0] : row.actor;
+      if (!checkin) continue;
+      items.push({
+        id: `rx-${row.id}`,
+        type: 'reaction',
+        created_at: row.created_at,
+        actor: (actor as Profile) ?? null,
+        actor_id: row.user_id,
+        checkin_id: checkin.id,
+        drink_name: checkin.drink_name,
+        photo_url: checkin.back_photo_url ?? null,
+        emoji: row.emoji ?? '🍻',
+      });
+    }
+  }
+
+  if (!commentsRes.error && commentsRes.data) {
+    for (const row of commentsRes.data as any[]) {
+      const checkin = Array.isArray(row.checkin) ? row.checkin[0] : row.checkin;
+      const actor = Array.isArray(row.actor) ? row.actor[0] : row.actor;
+      if (!checkin) continue;
+      items.push({
+        id: `cm-${row.id}`,
+        type: 'comment',
+        created_at: row.created_at,
+        actor: (actor as Profile) ?? null,
+        actor_id: row.user_id,
+        checkin_id: checkin.id,
+        drink_name: checkin.drink_name,
+        photo_url: checkin.back_photo_url ?? null,
+        snippet: row.body,
+      });
+    }
+  }
+
+  if (!commentLikesRes.error && commentLikesRes.data) {
+    for (const row of commentLikesRes.data as any[]) {
+      const cm = Array.isArray(row.comment) ? row.comment[0] : row.comment;
+      const actor = Array.isArray(row.actor) ? row.actor[0] : row.actor;
+      if (!cm) continue;
+      items.push({
+        id: `cl-${row.id}`,
+        type: 'comment_like',
+        created_at: row.created_at,
+        actor: (actor as Profile) ?? null,
+        actor_id: row.user_id,
+        checkin_id: cm.checkin_id,
+        snippet: cm.body,
+      });
+    }
+  }
+
+  if (!tagsRes.error && tagsRes.data) {
+    for (const row of tagsRes.data as any[]) {
+      const checkin = Array.isArray(row.checkin) ? row.checkin[0] : row.checkin;
+      if (!checkin || checkin.user_id === userId) continue;
+      const actor = Array.isArray(checkin.profile) ? checkin.profile[0] : checkin.profile;
+      items.push({
+        id: `tag-${row.checkin_id}-${row.tagged_user_id}`,
+        type: 'tag',
+        created_at: row.created_at,
+        actor: (actor as Profile) ?? null,
+        actor_id: checkin.user_id,
+        checkin_id: checkin.id,
+        drink_name: checkin.drink_name,
+        photo_url: checkin.back_photo_url ?? null,
+      });
+    }
+  }
+
+  if (!requestsRes.error && requestsRes.data) {
+    for (const row of requestsRes.data as any[]) {
+      const actor = Array.isArray(row.actor) ? row.actor[0] : row.actor;
+      items.push({
+        id: `fr-${row.id}`,
+        type: 'friend_request',
+        created_at: row.created_at,
+        actor: (actor as Profile) ?? null,
+        actor_id: row.requester_id,
+      });
+    }
+  }
+
+  return items
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 40);
 }

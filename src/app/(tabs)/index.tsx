@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { List, Map as MapIcon, MapPin, Plus, X } from 'lucide-react-native';
-import React, { useCallback, useMemo, useState } from 'react';
+import { Bell, List, Map as MapIcon, MapPin, Plus, RefreshCw, X } from 'lucide-react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -18,13 +18,16 @@ import { DrinkIcon } from '@/components/DrinkIcon';
 import { DualPhotoView } from '@/components/DualPhotoView';
 import { LocationPinModal } from '@/components/LocationPinModal';
 import { NativeMap } from '@/components/NativeMap';
+import { PwaInstallBanner } from '@/components/PwaInstallBanner';
 import { UserAvatar } from '@/components/UserAvatar';
 import { getDrinkById } from '@/constants/drinks';
 import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import {
   deleteCheckin,
+  fetchActivityFeed,
   fetchFeedCheckins,
+  getActivityLastSeenAt,
   toggleCommentLike,
   toggleReaction,
 } from '@/lib/api';
@@ -56,6 +59,27 @@ export default function FeedScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [selectedPinModal, setSelectedPinModal] = useState<Checkin | null>(null);
   const [selectedMapPin, setSelectedMapPin] = useState<Checkin | null>(null);
+  const [unreadActivityCount, setUnreadActivityCount] = useState(0);
+
+  const loadUnreadActivity = useCallback(async () => {
+    if (!profile) {
+      setUnreadActivityCount(0);
+      return;
+    }
+    try {
+      const [lastSeen, items] = await Promise.all([
+        getActivityLastSeenAt(profile.id),
+        fetchActivityFeed(profile.id, demoMode),
+      ]);
+      const count = items.filter((item) => {
+        if (item.type === 'friend_request') return true;
+        return new Date(item.created_at).getTime() > lastSeen;
+      }).length;
+      setUnreadActivityCount(count);
+    } catch {
+      // ignore transient error
+    }
+  }, [profile, demoMode]);
 
   const loadFeed = useCallback(async () => {
     try {
@@ -67,13 +91,26 @@ export default function FeedScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [demoMode]);
+    loadUnreadActivity();
+  }, [demoMode, loadUnreadActivity]);
 
   useFocusEffect(
     useCallback(() => {
       loadFeed();
     }, [loadFeed])
   );
+
+  // Auto-refresh Feed & Activity badge when switching back to the PWA tab on web
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadFeed();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [loadFeed]);
 
   const handleToggleReaction = async (checkinId: string, emoji: string) => {
     if (!profile) return;
@@ -219,11 +256,51 @@ export default function FeedScreen() {
             </Pressable>
           </View>
 
+          {Platform.OS === 'web' && (
+            <Pressable
+              onPress={() => {
+                setRefreshing(true);
+                loadFeed();
+              }}
+              disabled={refreshing}
+              hitSlop={6}
+              accessibilityLabel="Refresh feed"
+              style={[
+                styles.headerIconBtn,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                  opacity: refreshing ? 0.55 : 1,
+                },
+              ]}
+            >
+              <RefreshCw size={14} color={colors.textSecondary} />
+            </Pressable>
+          )}
+
+          <Pressable
+            onPress={() => router.push('/activity')}
+            hitSlop={6}
+            accessibilityLabel="Activity notifications"
+            style={[
+              styles.headerIconBtn,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Bell size={15} color={colors.text} />
+            {unreadActivityCount > 0 && (
+              <View style={[styles.bellDot, { backgroundColor: colors.accent }]} />
+            )}
+          </Pressable>
+
           <Pressable
             onPress={() => router.push('/(tabs)/checkin')}
             style={[styles.newBtn, { backgroundColor: colors.accent }]}
           >
-            <Plus size={16} color={colors.accentText} strokeWidth={2.5} />
+            <Plus size={15} color={colors.accentText} strokeWidth={2.5} />
             <Text style={[styles.newBtnText, { color: colors.accentText }]}>Pour</Text>
           </Pressable>
         </View>
@@ -238,6 +315,7 @@ export default function FeedScreen() {
           data={checkins}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
+          ListHeaderComponent={Platform.OS === 'web' ? <PwaInstallBanner /> : undefined}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -424,7 +502,24 @@ const styles = StyleSheet.create({
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+  },
+  headerIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 5,
+    right: 6,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   viewToggle: {
     flexDirection: 'row',
@@ -437,7 +532,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 5,
     borderRadius: 999,
   },
@@ -449,7 +544,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 999,
   },
