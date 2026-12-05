@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { useColorScheme as useSystemColorScheme } from 'react-native';
+import { Platform, useColorScheme as useSystemColorScheme } from 'react-native';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -92,6 +92,26 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const resolved: 'light' | 'dark' =
     mode === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : mode;
+
+  // Keep mobile browser/PWA status bar & root background synced to the active theme
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const bg = resolved === 'dark' ? DARK_COLORS.background : LIGHT_COLORS.background;
+    document.documentElement.style.backgroundColor = bg;
+    document.body.style.backgroundColor = bg;
+    const rootEl = document.getElementById('root');
+    if (rootEl) rootEl.style.backgroundColor = bg;
+
+    const existing = document.querySelector('meta[name="theme-color"]:not([media])');
+    if (existing) {
+      existing.setAttribute('content', bg);
+    } else {
+      const meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      meta.setAttribute('content', bg);
+      document.head.appendChild(meta);
+    }
+  }, [resolved]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
